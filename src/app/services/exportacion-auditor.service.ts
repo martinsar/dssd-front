@@ -1,75 +1,52 @@
 import { Injectable } from '@angular/core';
 import { IndicadoresDto } from '../models/indicadores.model';
-
-export type TablaExportable =
-  | 'cobertura'
-  | 'ranking-ongs'
-  | 'distribuciones'
-  | 'bonita-tiempos'
-  | 'bonita-cuellos'
-  | 'bonita-usuarios';
-
-export interface OpcionTablaCsv {
-  id: TablaExportable;
-  etiqueta: string;
-}
-
-export const OPCIONES_TABLAS_CSV: readonly OpcionTablaCsv[] = [
-  { id: 'cobertura', etiqueta: 'Cobertura por tipo de recurso' },
-  { id: 'ranking-ongs', etiqueta: 'Ranking de ONGs' },
-  { id: 'distribuciones', etiqueta: 'Distribuciones (suministros, etapas, gravedad, ofertas)' },
-  { id: 'bonita-tiempos', etiqueta: 'Bonita: Tiempos por etapa y cruzados' },
-  { id: 'bonita-cuellos', etiqueta: 'Bonita: Cuellos de botella y espera vs. ejecución' },
-  { id: 'bonita-usuarios', etiqueta: 'Bonita: Actividad por usuario' },
-];
+import { ESTADOS_LOTES_CONJUNTOS, etiquetaEstadoCaso } from '../shared/ofertas-conjuntas-indicador';
+import { ETIQUETAS_VISTAS, IndicadorExportable, OPCIONES_EXPORTACION, ReporteAuditor,
+  SeleccionExportacion, VistaTablero, prepararReporte } from '../shared/reporte-auditor';
 
 const UTF8_BOM = '\uFEFF';
+type CeldaCsv = string | number | boolean | null | undefined;
 
-@Injectable({
-  providedIn: 'root',
-})
+@Injectable({ providedIn: 'root' })
 export class ExportacionAuditorService {
-  exportarJson(data: IndicadoresDto): string {
-    const nombre = this.construirNombreArchivo('indicadores-auditoria', 'json', data);
-    const contenido = this.generarJson(data);
-    this.descargarArchivo(contenido, nombre, 'application/json;charset=utf-8');
-    return nombre;
+  exportarJson(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    return this.descargar(data, vista, seleccion, 'json', this.generarJson(data, vista, seleccion), 'application/json');
   }
 
-  exportarCsvCompleto(data: IndicadoresDto): string {
-    const nombre = this.construirNombreArchivo('indicadores-auditoria', 'csv', data);
-    const contenido = this.generarCsvCompleto(data);
-    this.descargarArchivo(UTF8_BOM + contenido, nombre, 'text/csv;charset=utf-8');
-    return nombre;
+  exportarCsv(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    return this.descargar(data, vista, seleccion, 'csv', UTF8_BOM + this.generarCsv(data, vista, seleccion), 'text/csv');
   }
 
-  exportarCsvTabla(tabla: TablaExportable, data: IndicadoresDto): string {
-    const nombre = this.construirNombreArchivo(`indicadores-${tabla}`, 'csv', data);
-    const contenido = this.generarCsvTabla(tabla, data);
-    this.descargarArchivo(UTF8_BOM + contenido, nombre, 'text/csv;charset=utf-8');
-    return nombre;
+  exportarXml(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    return this.descargar(data, vista, seleccion, 'xml', this.generarXml(data, vista, seleccion), 'application/xml');
   }
 
-  exportarXml(data: IndicadoresDto): string {
-    const nombre = this.construirNombreArchivo('indicadores-auditoria', 'xml', data);
-    const contenido = this.generarXml(data);
-    this.descargarArchivo(contenido, nombre, 'application/xml;charset=utf-8');
+  private descargar(data: IndicadoresDto, vista: VistaTablero, seleccion: SeleccionExportacion,
+                    extension: string, contenido: string, mimeType: string): string {
+    const prefijo = `indicadores-auditoria-${vista}${seleccion === 'vista' ? '' : '-' + seleccion}`;
+    const nombre = this.construirNombreArchivo(prefijo, extension, data);
+    this.descargarArchivo(contenido, nombre, `${mimeType};charset=utf-8`);
     return nombre;
   }
 
   construirNombreArchivo(prefijo: string, extension: string, data: IndicadoresDto): string {
-    const periodo =
-      data.desde || data.hasta
-        ? `${data.desde || 'inicio'}_a_${data.hasta || 'hoy'}`
-        : 'historico';
+    const periodo = data.desde || data.hasta ? `${data.desde || 'inicio'}_a_${data.hasta || 'hoy'}` : 'historico';
     return `${prefijo}_${periodo}.${extension}`;
   }
 
-  generarJson(data: IndicadoresDto): string {
-    return JSON.stringify(data, null, 2);
+  generarJson(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    return JSON.stringify(prepararReporte(data, vista, seleccion), null, 2);
   }
 
-  generarCsvCompleto(data: IndicadoresDto): string {
+  generarCsv(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    return seleccion === 'vista' ? this.generarCsvCompleto(data, vista) : this.generarCsvTabla(seleccion, data, vista);
+  }
+
+  generarCsvCompleto(data: IndicadoresDto, vista: VistaTablero = 'todos'): string {
+    return this.generarCsvReporte(prepararReporte(data, vista, 'vista'));
+  }
+
+  private generarCsvReporte(data: ReporteAuditor): string {
     const filas: (string | number | boolean | null | undefined)[][] = [
       ['Seccion', 'Fuente', 'Item', 'Metrica', 'Valor', 'Detalle'],
     ];
@@ -90,277 +67,232 @@ export class ExportacionAuditorService {
     add('Metadatos', data.fuente, 'Periodo', 'Desde', data.desde ?? 'Inicio');
     add('Metadatos', data.fuente, 'Periodo', 'Hasta', data.hasta ?? 'Hoy');
 
+    add('Metadatos', data.fuente, 'Reporte', 'Vista', ETIQUETAS_VISTAS[data.vista]);
+    add('Metadatos', data.fuente, 'Reporte', 'Indicadores', data.seleccion === 'vista' ? 'Todos los indicadores de la vista' : OPCIONES_EXPORTACION.find((op) => op.id === data.seleccion)!.etiqueta);
+    add('Metadatos', data.fuente, 'Periodo', 'Criterio', data.criterioPeriodo);
+
     // Totales
     const t = data.totales;
-    add('Totales', t.fuente, 'General', 'Emergencias', t.emergencias);
-    add('Totales', t.fuente, 'General', 'Convocatorias publicadas', t.convocatoriasPublicadas);
-    add('Totales', t.fuente, 'General', 'Ofertas recibidas', t.ofertasRecibidas);
-    add('Totales', t.fuente, 'General', 'Ofertas adjudicadas', t.ofertasAdjudicadas);
-    add('Totales', t.fuente, 'General', 'Proyectos en curso', t.proyectosEnCurso);
-    add('Totales', t.fuente, 'General', 'Proyectos finalizados', t.proyectosFinalizados);
-    add('Totales', t.fuente, 'General', 'Suministros movilizados', t.suministrosMovilizados);
+    if (t) {
+      add('Totales', t.fuente, 'General', 'Emergencias', t.emergencias);
+      add('Totales', t.fuente, 'General', 'Convocatorias publicadas', t.convocatoriasPublicadas);
+      add('Totales', t.fuente, 'General', 'Ofertas recibidas', t.ofertasRecibidas);
+      add('Totales', t.fuente, 'General', 'Ofertas adjudicadas', t.ofertasAdjudicadas);
+      add('Totales', t.fuente, 'General', 'Proyectos en curso', t.proyectosEnCurso);
+      add('Totales', t.fuente, 'General', 'Proyectos finalizados', t.proyectosFinalizados);
+      add('Totales', t.fuente, 'General', 'Suministros movilizados', t.suministrosMovilizados);
+    }
 
     // Proyectos
     const p = data.proyectos;
-    add('Proyectos', p.fuente, 'Estado', 'En curso', p.enCurso);
-    add('Proyectos', p.fuente, 'Estado', 'Finalizados', p.finalizados);
-    add('Proyectos', p.fuente, 'Estado', 'Sin proyecto', p.sinProyecto);
-    add('Proyectos', p.fuente, 'Indicador', 'Porcentaje finalizados (%)', p.porcentajeFinalizados);
-    add('Proyectos', p.fuente, 'Indicador', 'Duracion promedio finalizados (horas)', p.duracionPromedioFinalizadosHoras ?? '');
+    if (p) {
+      add('Proyectos', p.fuente, 'Estado', 'En curso', p.enCurso);
+      add('Proyectos', p.fuente, 'Estado', 'Finalizados', p.finalizados);
+      add('Proyectos', p.fuente, 'Estado', 'Sin proyecto', p.sinProyecto);
+      add('Proyectos', p.fuente, 'Indicador', 'Porcentaje finalizados (%)', p.porcentajeFinalizados);
+      add('Proyectos', p.fuente, 'Indicador', 'Duracion promedio finalizados (horas)', p.duracionPromedioFinalizadosHoras ?? '');
+    }
 
-    // Ofertas Conjuntas
-    const oc = data.ofertasConjuntas;
-    add('Ofertas Conjuntas', oc.fuente, 'Ofertas', 'Adjudicadas en consorcio', oc.adjudicadasEnConjunta, `de ${oc.ofertasAdjudicadas} (${oc.porcentajeOfertas}%)`);
-    add('Ofertas Conjuntas', oc.fuente, 'Unidades', 'Unidades en consorcio', oc.unidadesEnConjunta, `de ${oc.unidadesAdjudicadas} (${oc.porcentajeUnidades}%)`);
-    add('Ofertas Conjuntas', oc.fuente, 'Emergencias', 'Emergencias con consorcio', oc.emergenciasConConsorcio, `de ${oc.emergenciasConAdjudicacion} (${oc.porcentajeEmergenciasConConsorcio}%)`);
+    // Consorcios locales y estado del caso de Bonita por emergencia.
+    const conjuntas = data.ofertasConjuntasPorEmergencia;
+    if (conjuntas) {
+      add('Conjuntas por emergencia', conjuntas.fuente, 'Bonita', 'Disponible', conjuntas.bonitaDisponible, conjuntas.mensaje ?? '');
+      for (const fila of conjuntas.emergencias) {
+        const item = `#${fila.emergenciaId} ${fila.tipoDesastre ?? ''} · ${fila.zonaAfectada ?? ''}`;
+        const detalle = `caso=${fila.caseId ?? ''}; estadoBonita=${etiquetaEstadoCaso(fila.estadoBonita)}`;
+        add('Conjuntas por emergencia', conjuntas.fuente, item, 'Ofertas conjuntas', fila.ofertasConjuntas, detalle);
+        add('Conjuntas por emergencia', conjuntas.fuente, item, 'Total de lotes ofertados', fila.lotesOfertados, detalle);
+        for (const estado of ESTADOS_LOTES_CONJUNTOS) {
+          add('Conjuntas por emergencia', conjuntas.fuente, item, `Lotes ofertados: ${estado.etiqueta}`, fila.lotesPorEstado[estado.id] ?? 0, detalle);
+        }
+      }
+    }
+
+    const parciales = data.ofertasParcialesPorEmergencia;
+    if (parciales) {
+      add('Parciales por emergencia', parciales.fuente, 'Bonita', 'Disponible', parciales.bonitaDisponible, parciales.mensaje ?? '');
+      for (const fila of parciales.emergencias) {
+        const item = `#${fila.emergenciaId} ${fila.tipoDesastre ?? ''} · ${fila.zonaAfectada ?? ''}`;
+        const detalle = `caso=${fila.caseId ?? ''}; estadoBonita=${etiquetaEstadoCaso(fila.estadoBonita)}`;
+        add('Parciales por emergencia', parciales.fuente, item, 'Ofertas parciales', fila.ofertasParciales, detalle);
+        for (const estado of ESTADOS_LOTES_CONJUNTOS) {
+          add('Parciales por emergencia', parciales.fuente, item, `Ofertas parciales: ${estado.etiqueta}`, fila.lotesPorEstado[estado.id] ?? 0, detalle);
+        }
+      }
+    }
+
+    const linea = data.lineaTiempoEmergencias;
+    if (linea) {
+      add('Linea de tiempo', linea.fuente, 'Bonita', 'Disponible', linea.bonitaDisponible, linea.mensaje ?? '');
+      for (const fila of linea.emergencias) {
+        for (const [nombre, hito] of [['Inicio', fila.inicio], ['Hasta primera oferta', fila.primeraOferta],
+          ['Hasta primera adjudicacion', fila.primeraAdjudicacion]] as const) {
+          add('Linea de tiempo', hito.fuente, `#${fila.emergenciaId} ${fila.tipoDesastre ?? ''}`, nombre,
+            hito.transcurrido, `unidad=${fila.unidadTiempo}; fecha=${hito.fechaHora ?? hito.fecha ?? ''}; estado=${hito.estado}; caso=${fila.caseId ?? ''}; ${fila.observacion ?? ''}`);
+        }
+        for (const oferta of fila.ofertasRecibidas ?? []) {
+          const hito = oferta.recepcion;
+          add('Linea de tiempo', hito.fuente, `#${fila.emergenciaId} · Oferta #${oferta.ofertaId}`, 'Recepcion de oferta',
+            hito.transcurrido, `unidad=${fila.unidadTiempo}; fecha=${hito.fechaHora ?? hito.fecha ?? ''}; estado=${hito.estado}; convocatoria=${oferta.convocatoriaId}; conjunta=${oferta.ofertaConjuntaId ?? ''}; organizacion=${oferta.organizacion ?? ''}; recurso=${oferta.recurso ?? ''}; cantidad=${oferta.cantidad ?? ''}; estadoOferta=${oferta.estadoOferta}`);
+        }
+      }
+    }
 
     // Distribuciones
-    for (const item of data.suministrosPorTipo) {
+    for (const item of data.suministrosPorTipo ?? []) {
       add('Suministros por Tipo', data.fuentesPorSeccion?.['suministrosPorTipo'] ?? 'DSSD_DB', item.etiqueta, 'Unidades movilizadas', item.cantidad);
     }
-    for (const item of data.emergenciasPorEtapa) {
+    for (const item of data.emergenciasPorEtapa ?? []) {
       add('Emergencias por Etapa', data.fuentesPorSeccion?.['emergenciasPorEtapa'] ?? 'DSSD_DB', item.etiqueta, 'Emergencias', item.cantidad);
     }
-    for (const item of data.emergenciasPorGravedad) {
+    for (const item of data.emergenciasPorGravedad ?? []) {
       add('Emergencias por Gravedad', data.fuentesPorSeccion?.['emergenciasPorGravedad'] ?? 'DSSD_DB', item.etiqueta, 'Emergencias', item.cantidad);
     }
-    for (const item of data.ofertasPorEstado) {
+    for (const item of data.ofertasPorEstado ?? []) {
       add('Ofertas por Estado', data.fuentesPorSeccion?.['ofertasPorEstado'] ?? 'DSSD_DB', item.etiqueta, 'Ofertas', item.cantidad);
     }
 
     // Cobertura de necesidades
     const cob = data.coberturaNecesidades;
-    add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades requeridas', cob.unidadesRequeridas);
-    add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades ofertadas', cob.unidadesOfertadas, `${cob.porcentajeCoberturaOfertada}%`);
-    add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades validadas', cob.unidadesValidadas);
-    add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades adjudicadas', cob.unidadesAdjudicadas, `${cob.porcentajeCoberturaAdjudicada}%`);
-    add('Cobertura Necesidades', cob.fuente, 'Convocatorias', 'Con reapertura', cob.convocatoriasConReapertura);
-    add('Cobertura Necesidades', cob.fuente, 'Convocatorias', 'Con cobertura parcial', cob.convocatoriasConCoberturaParcial);
-    for (const rec of cob.porTipoRecurso) {
-      add(
-        'Cobertura por Recurso',
-        rec.fuente,
-        rec.recurso,
-        'Cobertura adjudicada (%)',
-        rec.porcentajeCoberturaAdjudicada,
-        `req=${rec.unidadesRequeridas}; ofe=${rec.unidadesOfertadas}; adj=${rec.unidadesAdjudicadas}`,
-      );
+    if (cob) {
+      add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades requeridas', cob.unidadesRequeridas);
+      add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades ofertadas', cob.unidadesOfertadas, `${cob.porcentajeCoberturaOfertada}%`);
+      add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades validadas', cob.unidadesValidadas);
+      add('Cobertura Necesidades', cob.fuente, 'Global', 'Unidades adjudicadas', cob.unidadesAdjudicadas, `${cob.porcentajeCoberturaAdjudicada}%`);
+      add('Cobertura Necesidades', cob.fuente, 'Convocatorias', 'Con reapertura', cob.convocatoriasConReapertura);
+      add('Cobertura Necesidades', cob.fuente, 'Convocatorias', 'Con cobertura parcial', cob.convocatoriasConCoberturaParcial);
+      for (const rec of cob.porTipoRecurso) {
+        add(
+          'Cobertura por Recurso',
+          rec.fuente,
+          rec.recurso,
+          'Cobertura adjudicada (%)',
+          rec.porcentajeCoberturaAdjudicada,
+          `req=${rec.unidadesRequeridas}; ofe=${rec.unidadesOfertadas}; adj=${rec.unidadesAdjudicadas}`,
+        );
+      }
     }
 
     // Ranking ONGs
-    for (const ong of data.rankingOngs.organizaciones) {
-      add(
-        'Ranking ONGs',
-        ong.fuente,
-        ong.organizacionNombre,
-        'Unidades movilizadas',
-        ong.unidadesMovilizadas,
-        `presentadas=${ong.ofertasPresentadas}; adjudicadas=${ong.ofertasAdjudicadas}; consorcio=${ong.participacionesEnConsorcio}`,
-      );
+    const ranking = data.rankingOngs;
+    if (ranking) {
+      add('Ranking ONGs', ranking.fuente, 'Resumen', 'Organizaciones participantes', ranking.totalOrganizacionesParticipantes);
+      for (const ong of ranking.organizaciones) {
+        add(
+          'Ranking ONGs',
+          ong.fuente,
+          ong.organizacionNombre,
+          'Unidades movilizadas',
+          ong.unidadesMovilizadas,
+          `presentadas=${ong.ofertasPresentadas}; adjudicadas=${ong.ofertasAdjudicadas}; consorcio=${ong.participacionesEnConsorcio}`,
+        );
+      }
     }
 
     // Bonita: Estados de casos
     const ec = data.estadosCasosBonita;
-    if (ec.disponible) {
-      add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Versiones desplegadas', ec.versionesProcesoDesplegadas);
-      add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Casos activos', ec.casosActivos);
-      add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Casos finalizados', ec.casosFinalizados);
-      add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Tareas fallidas', ec.tareasFallidas);
-      add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Tasa finalizacion (%)', ec.tasaFinalizacionPorcentaje);
-      for (const proc of ec.procesos) {
-        add('Bonita - Procesos', proc.fuente, `${proc.nombre} v${proc.version}`, 'Estado activacion', proc.estadoActivacion, `id=${proc.id}`);
+    if (ec) {
+      if (ec.disponible) {
+        add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Versiones desplegadas', ec.versionesProcesoDesplegadas);
+        add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Casos activos', ec.casosActivos);
+        add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Casos finalizados', ec.casosFinalizados);
+        add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Tareas fallidas', ec.tareasFallidas);
+        add('Bonita - Estados Casos', ec.fuente, 'Resumen', 'Tasa finalizacion (%)', ec.tasaFinalizacionPorcentaje);
+        for (const proc of ec.procesos) {
+          add('Bonita - Procesos', proc.fuente, `${proc.nombre} v${proc.version}`, 'Estado activacion', proc.estadoActivacion, `id=${proc.id}`);
+        }
+      } else {
+        add('Bonita - Estados Casos', ec.fuente, 'Estado', 'Disponible', false, ec.mensaje ?? '');
       }
-    } else {
-      add('Bonita - Estados Casos', ec.fuente, 'Estado', 'Disponible', false, ec.mensaje ?? '');
-    }
-
-    // Bonita: Tiempos por etapa
-    const te = data.tiemposPorEtapa;
-    if (te.disponible) {
-      add('Bonita - Tiempos Etapa', te.fuente, 'Resumen', 'Casos analizados', te.casosAnalizados);
-      add('Bonita - Tiempos Etapa', te.fuente, 'Resumen', 'Casos finalizados', te.casosFinalizadosEnBonita);
-      add('Bonita - Tiempos Etapa', te.fuente, 'Resumen', 'Resolucion total promedio (horas)', te.promedioResolucionTotalHoras ?? '');
-      for (const et of te.etapas) {
-        add('Bonita - Tiempos Etapa', et.fuente, et.etapa, 'Promedio (horas)', et.promedioHoras, `casos=${et.casos}; min=${et.minHoras}; max=${et.maxHoras}`);
-      }
-    } else {
-      add('Bonita - Tiempos Etapa', te.fuente, 'Estado', 'Disponible', false, te.mensaje ?? '');
-    }
-
-    // Bonita: Cuellos de botella
-    const cb = data.cuellosDeBotellaBonita;
-    if (cb.disponible) {
-      add('Bonita - Cuellos de Botella', cb.fuente, 'Resumen', 'Casos activos', cb.casosActivosEnBonita);
-      add('Bonita - Cuellos de Botella', cb.fuente, 'Resumen', 'Total tareas pendientes', cb.totalTareasPendientes);
-      for (const pen of cb.pendientesPorEtapa) {
-        add('Bonita - Cuellos de Botella', pen.fuente, pen.etapa, 'Tareas pendientes', pen.cantidadPendientes, `esperaProm=${pen.esperaPromedioHoras}h; esperaMax=${pen.esperaMaximaHoras}h`);
-      }
-    } else {
-      add('Bonita - Cuellos de Botella', cb.fuente, 'Estado', 'Disponible', false, cb.mensaje ?? '');
-    }
-
-    // Bonita: Espera vs Ejecución
-    const ee = data.tiemposEsperaVsEjecucionBonita;
-    if (ee.disponible) {
-      add('Bonita - Espera vs Ejecucion', ee.fuente, 'Global', 'Espera promedio (horas)', ee.esperaPromedioGlobalHoras ?? '');
-      add('Bonita - Espera vs Ejecucion', ee.fuente, 'Global', 'Ejecucion promedio (horas)', ee.ejecucionPromedioGlobalHoras ?? '');
-      add('Bonita - Espera vs Ejecucion', ee.fuente, 'Global', 'Porcentaje espera (%)', ee.porcentajeEsperaGlobal ?? '');
-      for (const et of ee.etapas) {
-        add('Bonita - Espera vs Ejecucion', et.fuente, et.etapa, 'Porcentaje espera (%)', et.porcentajeEspera, `casos=${et.casos}; espera=${et.esperaPromedioHoras}h; ejec=${et.ejecucionPromedioHoras}h`);
-      }
-    } else {
-      add('Bonita - Espera vs Ejecucion', ee.fuente, 'Estado', 'Disponible', false, ee.mensaje ?? '');
-    }
-
-    // Bonita: Tiempos cruzados
-    const tc = data.tiemposResolucionCruzados;
-    if (tc.disponible) {
-      for (const g of tc.porGravedad) {
-        add('Bonita - Tiempos por Gravedad', g.fuente, g.etiqueta, 'Promedio resolucion (horas)', g.promedioHoras, `casos=${g.casos}; min=${g.minHoras}; max=${g.maxHoras}`);
-      }
-      for (const d of tc.porTipoDesastre) {
-        add('Bonita - Tiempos por Desastre', d.fuente, d.etiqueta, 'Promedio resolucion (horas)', d.promedioHoras, `casos=${d.casos}; min=${d.minHoras}; max=${d.maxHoras}`);
-      }
-    } else {
-      add('Bonita - Tiempos Cruzados', tc.fuente, 'Estado', 'Disponible', false, tc.mensaje ?? '');
     }
 
     // Bonita: Actividad de usuarios
     const au = data.actividadUsuariosBonita;
-    if (au.disponible) {
-      add('Bonita - Actividad Usuarios', au.fuente, 'Resumen', 'Total tareas completadas', au.totalTareasCompletadas);
-      for (const u of au.usuarios) {
-        add('Bonita - Actividad Usuarios', u.fuente, u.usuario, 'Tareas completadas', u.tareasCompletadas, `promedio=${u.promedioHoras}h`);
+    if (au) {
+      if (au.disponible) {
+        add('Bonita - Actividad Usuarios', au.fuente, 'Resumen', 'Total tareas completadas', au.totalTareasCompletadas);
+        add('Bonita - Actividad Usuarios', au.fuente, 'Resumen', 'Actores activos', au.usuarios.length);
+        for (const u of au.usuarios) {
+          add('Bonita - Actividad Usuarios', u.fuente, u.usuario, 'Tareas completadas', u.tareasCompletadas, `promedio=${u.promedioHoras}h`);
+        }
+      } else {
+        add('Bonita - Actividad Usuarios', au.fuente, 'Estado', 'Disponible', false, au.mensaje ?? '');
       }
-    } else {
-      add('Bonita - Actividad Usuarios', au.fuente, 'Estado', 'Disponible', false, au.mensaje ?? '');
     }
 
     return this.serializarCsv(filas);
   }
 
-  generarCsvTabla(tabla: TablaExportable, data: IndicadoresDto): string {
+  generarCsvTabla(tabla: IndicadorExportable, original: IndicadoresDto, vista: VistaTablero = 'todos'): string {
+    const data = prepararReporte(original, vista, tabla);
     switch (tabla) {
-      case 'cobertura': {
-        const filas: (string | number)[][] = [
-          ['Recurso', 'Unidades Requeridas', 'Unidades Ofertadas', 'Unidades Adjudicadas', 'Cobertura Adjudicada (%)', 'Fuente'],
-          ...data.coberturaNecesidades.porTipoRecurso.map((r) => [
-            r.recurso,
-            r.unidadesRequeridas,
-            r.unidadesOfertadas,
-            r.unidadesAdjudicadas,
-            r.porcentajeCoberturaAdjudicada,
-            r.fuente,
-          ]),
-        ];
-        return this.serializarCsv(filas);
+      case 'linea-tiempo-emergencias': {
+        const datos = data.lineaTiempoEmergencias;
+        return this.serializarTablaCsv(data, [
+          ['Emergencia ID', 'Tipo de desastre', 'Zona afectada', 'Caso Bonita', 'Unidad de tiempo',
+            'Inicio', 'Fuente del inicio', 'Oferta ID', 'Convocatoria ID', 'Modalidad', 'Oferta conjunta ID',
+            'Organizacion', 'Recurso', 'Cantidad', 'Estado oferta', 'Recepcion', 'Estado recepcion', 'Desde inicio hasta recepcion',
+            'Primera adjudicacion', 'Estado adjudicacion', 'Hasta primera adjudicacion', 'Observacion', 'Fuente', 'Bonita disponible'],
+          ...(datos?.emergencias ?? []).flatMap((fila) => {
+            const ofertas = fila.ofertasRecibidas?.length ? fila.ofertasRecibidas : [null];
+            return ofertas.map((oferta) => {
+              const recepcion = oferta?.recepcion ?? fila.primeraOferta;
+              return [fila.emergenciaId, fila.tipoDesastre, fila.zonaAfectada, fila.caseId, fila.unidadTiempo,
+                fila.inicio.fechaHora ?? fila.inicio.fecha, fila.inicio.fuente,
+                oferta?.ofertaId, oferta?.convocatoriaId, oferta ? (oferta.ofertaConjuntaId === null ? 'PARCIAL' : 'CONJUNTA') : '',
+                oferta?.ofertaConjuntaId, oferta?.organizacion, oferta?.recurso, oferta?.cantidad, oferta?.estadoOferta,
+                recepcion.fechaHora ?? recepcion.fecha, recepcion.estado, recepcion.transcurrido,
+                fila.primeraAdjudicacion.fechaHora ?? fila.primeraAdjudicacion.fecha, fila.primeraAdjudicacion.estado,
+                fila.primeraAdjudicacion.transcurrido, fila.observacion, datos?.fuente, datos?.bonitaDisponible];
+            });
+          }),
+        ]);
       }
-
-      case 'ranking-ongs': {
-        const filas: (string | number)[][] = [
-          ['Posicion', 'Organizacion ID', 'Organizacion', 'Ofertas Presentadas', 'Ofertas Adjudicadas', 'Unidades Movilizadas', 'Participaciones en Consorcio', 'Fuente'],
-          ...data.rankingOngs.organizaciones.map((o, idx) => [
-            idx + 1,
-            o.organizacionId ?? '',
-            o.organizacionNombre,
-            o.ofertasPresentadas,
-            o.ofertasAdjudicadas,
-            o.unidadesMovilizadas,
-            o.participacionesEnConsorcio,
-            o.fuente,
+      case 'parciales-emergencias': {
+        const datos = data.ofertasParcialesPorEmergencia;
+        return this.serializarTablaCsv(data, [
+          ['Emergencia ID', 'Tipo de desastre', 'Zona afectada', 'Caso Bonita', 'Estado en Bonita',
+            'Ofertas parciales', ...ESTADOS_LOTES_CONJUNTOS.map((e) => `Ofertas parciales: ${e.etiqueta}`),
+            'Fuente', 'Bonita disponible', 'Mensaje'],
+          ...(datos?.emergencias ?? []).map((fila) => [
+            fila.emergenciaId, fila.tipoDesastre, fila.zonaAfectada, fila.caseId,
+            etiquetaEstadoCaso(fila.estadoBonita), fila.ofertasParciales,
+            ...ESTADOS_LOTES_CONJUNTOS.map((e) => fila.lotesPorEstado[e.id] ?? 0),
+            datos?.fuente, datos?.bonitaDisponible, datos?.mensaje,
           ]),
-        ];
-        return this.serializarCsv(filas);
+        ]);
       }
-
-      case 'distribuciones': {
-        const filas: (string | number)[][] = [
-          ['Categoria', 'Etiqueta', 'Cantidad'],
-          ...data.suministrosPorTipo.map((i) => ['Suministros por tipo', i.etiqueta, i.cantidad]),
-          ...data.emergenciasPorEtapa.map((i) => ['Emergencias por etapa', i.etiqueta, i.cantidad]),
-          ...data.emergenciasPorGravedad.map((i) => ['Emergencias por gravedad', i.etiqueta, i.cantidad]),
-          ...data.ofertasPorEstado.map((i) => ['Ofertas por estado', i.etiqueta, i.cantidad]),
-        ];
-        return this.serializarCsv(filas);
+      case 'conjuntas-emergencias': {
+        const datos = data.ofertasConjuntasPorEmergencia;
+        return this.serializarTablaCsv(data, [
+          ['Emergencia ID', 'Tipo de desastre', 'Zona afectada', 'Caso Bonita', 'Estado en Bonita',
+            'Ofertas conjuntas', 'Total de lotes ofertados',
+            ...ESTADOS_LOTES_CONJUNTOS.map((e) => `Lotes ofertados: ${e.etiqueta}`), 'Fuente', 'Bonita disponible', 'Mensaje'],
+          ...(datos?.emergencias ?? []).map((fila) => [
+            fila.emergenciaId, fila.tipoDesastre, fila.zonaAfectada, fila.caseId,
+            etiquetaEstadoCaso(fila.estadoBonita), fila.ofertasConjuntas,
+            fila.lotesOfertados, ...ESTADOS_LOTES_CONJUNTOS.map((e) => fila.lotesPorEstado[e.id] ?? 0),
+            datos?.fuente, datos?.bonitaDisponible, datos?.mensaje,
+          ]),
+        ]);
       }
-
-      case 'bonita-tiempos': {
-        const filas: (string | number)[][] = [
-          ['Grupo', 'Etiqueta / Etapa', 'Casos', 'Minimo (horas)', 'Promedio (horas)', 'Maximo (horas)', 'Fuente'],
-          ...data.tiemposPorEtapa.etapas.map((e) => [
-            'Por etapa',
-            e.etapa,
-            e.casos,
-            e.minHoras,
-            e.promedioHoras,
-            e.maxHoras,
-            e.fuente,
-          ]),
-          ...data.tiemposResolucionCruzados.porGravedad.map((g) => [
-            'Por gravedad',
-            g.etiqueta,
-            g.casos,
-            g.minHoras,
-            g.promedioHoras,
-            g.maxHoras,
-            g.fuente,
-          ]),
-          ...data.tiemposResolucionCruzados.porTipoDesastre.map((d) => [
-            'Por tipo de desastre',
-            d.etiqueta,
-            d.casos,
-            d.minHoras,
-            d.promedioHoras,
-            d.maxHoras,
-            d.fuente,
-          ]),
-        ];
-        return this.serializarCsv(filas);
-      }
-
-      case 'bonita-cuellos': {
-        const filas: (string | number)[][] = [
-          ['Tipo', 'Etapa', 'Cantidad / Casos', 'Espera Promedio (horas)', 'Espera Max / Ejecucion Prom (horas)', 'Porcentaje Espera (%)', 'Fuente'],
-          ...data.cuellosDeBotellaBonita.pendientesPorEtapa.map((p) => [
-            'Pendientes actuales',
-            p.etapa,
-            p.cantidadPendientes,
-            p.esperaPromedioHoras,
-            p.esperaMaximaHoras,
-            '',
-            p.fuente,
-          ]),
-          ...data.tiemposEsperaVsEjecucionBonita.etapas.map((e) => [
-            'Espera vs Ejecucion',
-            e.etapa,
-            e.casos,
-            e.esperaPromedioHoras,
-            e.ejecucionPromedioHoras,
-            e.porcentajeEspera,
-            e.fuente,
-          ]),
-        ];
-        return this.serializarCsv(filas);
-      }
-
-      case 'bonita-usuarios': {
-        const filas: (string | number)[][] = [
-          ['Usuario', 'Tareas Completadas', 'Tiempo Promedio (horas)', 'Fuente'],
-          ...data.actividadUsuariosBonita.usuarios.map((u) => [
-            u.usuario,
-            u.tareasCompletadas,
-            u.promedioHoras,
-            u.fuente,
-          ]),
-        ];
-        return this.serializarCsv(filas);
-      }
+      default: return this.generarCsvReporte(data);
     }
   }
 
-  generarXml(data: IndicadoresDto): string {
-    const cuerpo = this.objetoAXml('indicadoresAuditoria', data, 0);
+  generarXml(data: IndicadoresDto, vista: VistaTablero = 'todos', seleccion: SeleccionExportacion = 'vista'): string {
+    const cuerpo = this.objetoAXml('indicadoresAuditoria', prepararReporte(data, vista, seleccion), 0);
     return `<?xml version="1.0" encoding="UTF-8"?>\n${cuerpo}`;
+  }
+
+  private serializarTablaCsv(data: ReporteAuditor, filas: CeldaCsv[][]): string {
+    const [encabezado, ...registros] = filas;
+    const contexto: CeldaCsv[] = [data.desde ?? 'Inicio', data.hasta ?? 'Hoy', ETIQUETAS_VISTAS[data.vista],
+      OPCIONES_EXPORTACION.find((op) => op.id === data.seleccion)!.etiqueta, data.criterioPeriodo];
+    return this.serializarCsv([
+      [...encabezado, 'Desde aplicado', 'Hasta aplicado', 'Vista aplicada', 'Indicador exportado', 'Criterio del período'],
+      ...registros.map((registro) => [...registro, ...contexto]),
+    ]);
   }
 
   private serializarCsv(filas: (string | number | boolean | null | undefined)[][]): string {

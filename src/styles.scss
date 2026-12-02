@@ -657,7 +657,7 @@
   --fs-xl: 1.375rem;
   --fs-2xl: 1.75rem;
   --lh: 1.5;
-  --page-max: 60rem;
+  --page-max: calc(100% - 20rem);
   --nav-h: 3.5rem;
   color-scheme: light;
 }
@@ -1683,3 +1683,5 @@ main:has(.ef) {
   font-size: var(--fs-xs);
   font-weight: 600;
 }
+
+

@@ -270,4 +270,80 @@ export interface IndicadoresDto {
   actividadUsuariosBonita: ActividadUsuariosBonitaDto;
   estadosCasosBonita: EstadosCasosBonitaDto;
   tiemposEsperaVsEjecucionBonita: TiemposEsperaEjecucionBonitaDto;
+  ofertasConjuntasPorEmergencia: OfertasConjuntasEmergenciasDto;
+  ofertasParcialesPorEmergencia: OfertasParcialesEmergenciasDto;
+  lineaTiempoEmergencias: LineasTiempoEmergenciasDto;
+}
+
+export interface HitoLineaTiempoDto {
+  fecha: string | null;
+  fechaHora: string | null;
+  transcurrido: number | null;
+  estado: string;
+  fuente: string;
+}
+
+export interface LineaTiempoEmergenciaDto {
+  emergenciaId: number;
+  tipoDesastre: string | null;
+  zonaAfectada: string | null;
+  caseId: number | null;
+  estadoBonita: string;
+  unidadTiempo: 'HORAS' | 'DIAS_CALENDARIO';
+  inicio: HitoLineaTiempoDto;
+  primeraOferta: HitoLineaTiempoDto;
+  primeraAdjudicacion: HitoLineaTiempoDto;
+  observacion: string | null;
+  ofertasRecibidas: OfertaLineaTiempoDto[];
+}
+
+export interface OfertaLineaTiempoDto {
+  ofertaId: number;
+  convocatoriaId: number;
+  ofertaConjuntaId: number | null;
+  organizacion: string | null;
+  recurso: string | null;
+  cantidad: number | null;
+  estadoOferta: string;
+  recepcion: HitoLineaTiempoDto;
+}
+
+export interface LineasTiempoEmergenciasDto {
+  fuente: string;
+  bonitaDisponible: boolean;
+  mensaje: string | null;
+  emergencias: LineaTiempoEmergenciaDto[];
+}
+
+export interface OfertasEmergenciaDto {
+  emergenciaId: number;
+  tipoDesastre: string | null;
+  zonaAfectada: string | null;
+  caseId: number | null;
+  estadoBonita: string;
+  lotesOfertados: number;
+  lotesPorEstado: Record<string, number>;
+}
+
+export interface OfertasConjuntasEmergenciaDto extends OfertasEmergenciaDto {
+  ofertasConjuntas: number;
+  ofertasConjuntasSinLotes: number;
+}
+
+export interface OfertasParcialesEmergenciaDto extends OfertasEmergenciaDto {
+  ofertasParciales: number;
+}
+
+export interface OfertasParcialesEmergenciasDto {
+  fuente: string;
+  bonitaDisponible: boolean;
+  mensaje: string | null;
+  emergencias: OfertasParcialesEmergenciaDto[];
+}
+
+export interface OfertasConjuntasEmergenciasDto {
+  fuente: string;
+  bonitaDisponible: boolean;
+  mensaje: string | null;
+  emergencias: OfertasConjuntasEmergenciaDto[];
 }

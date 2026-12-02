@@ -2,11 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, input } from '@angular/core';
 import {
   ActividadUsuariosBonitaDto,
-  CuellosDeBotellaBonitaDto,
   EstadosCasosBonitaDto,
-  TiemposEsperaEjecucionBonitaDto,
-  TiemposEtapasDto,
-  TiemposResolucionCruzadosDto,
 } from '../../../models/indicadores.model';
 
 @Component({
@@ -18,10 +14,6 @@ import {
 })
 export class BonitaMetricasComponent {
   readonly estadosCasos = input.required<EstadosCasosBonitaDto>();
-  readonly tiemposPorEtapa = input.required<TiemposEtapasDto>();
-  readonly cuellosDeBotella = input.required<CuellosDeBotellaBonitaDto>();
-  readonly esperaVsEjecucion = input.required<TiemposEsperaEjecucionBonitaDto>();
-  readonly tiemposCruzados = input.required<TiemposResolucionCruzadosDto>();
   readonly actividadUsuarios = input.required<ActividadUsuariosBonitaDto>();
 
   readonly ringCircumference = 2 * Math.PI * 38;
@@ -54,28 +46,9 @@ export class BonitaMetricasComponent {
     return Math.min(100, Math.max(0, Math.round((valor / maximo) * 1000) / 10));
   }
 
-  maxTiempoEtapa(): number {
-    const lista = this.tiemposPorEtapa().etapas ?? [];
-    return Math.max(0, ...lista.map((e) => e.maxHoras || e.promedioHoras || 0));
-  }
-
-  maxPendientes(): number {
-    const lista = this.cuellosDeBotella().pendientesPorEtapa ?? [];
-    return Math.max(0, ...lista.map((p) => p.cantidadPendientes));
-  }
-
-  maxTiempoGrupo(items: { promedioHoras: number; maxHoras: number }[]): number {
-    return Math.max(0, ...items.map((i) => i.promedioHoras || 0));
-  }
-
   maxTareasUsuario(): number {
     const lista = this.actividadUsuarios().usuarios ?? [];
     return Math.max(0, ...lista.map((u) => u.tareasCompletadas));
-  }
-
-  porcentajeEjecucion(porcentajeEspera: number | null | undefined): number {
-    const espera = Math.max(0, Math.min(100, porcentajeEspera ?? 0));
-    return Math.round((100 - espera) * 10) / 10;
   }
 
   claseFuente(fuente: string | null | undefined): string {

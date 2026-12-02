@@ -5,9 +5,13 @@ import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { IndicadoresDto } from '../../models/indicadores.model';
 import { AuthService } from '../../core/auth/auth.service';
+import { ExportacionAuditorService } from '../../services/exportacion-auditor.service';
+import { ReportePdfAuditorService } from '../../services/reporte-pdf-auditor.service';
 import { DashboardAuditorComponent } from './dashboard-auditor';
+import { MOCK_LINEA_TIEMPO } from './linea-tiempo-emergencias/linea-tiempo-emergencias.fixture';
 
 const MOCK_INDICADORES: IndicadoresDto = {
+  lineaTiempoEmergencias: MOCK_LINEA_TIEMPO,
   fuente: 'DSSD_DB + BONITA_API',
   fuentesPorSeccion: {
     totales: 'DSSD_DB',
@@ -74,6 +78,24 @@ const MOCK_INDICADORES: IndicadoresDto = {
     emergenciasConAdjudicacion: 4,
     emergenciasConConsorcio: 2,
     porcentajeEmergenciasConConsorcio: 50,
+  },
+  ofertasParcialesPorEmergencia: {
+    fuente: 'DSSD_DB + BONITA_API', bonitaDisponible: true, mensaje: null,
+    emergencias: [{
+      emergenciaId: 12, tipoDesastre: 'Inundación', zonaAfectada: 'Berisso', caseId: 112,
+      estadoBonita: 'ACTIVO', ofertasParciales: 3, lotesOfertados: 3,
+      lotesPorEstado: { VALIDADA: 1, ADJUDICADA: 2 },
+    }],
+  },
+  ofertasConjuntasPorEmergencia: {
+    fuente: 'DSSD_DB + BONITA_API',
+    bonitaDisponible: true,
+    mensaje: null,
+    emergencias: [{
+      emergenciaId: 18, tipoDesastre: 'Temporal', zonaAfectada: 'La Plata', caseId: 118,
+      estadoBonita: 'ACTIVO', ofertasConjuntas: 2, ofertasConjuntasSinLotes: 0,
+      lotesOfertados: 5, lotesPorEstado: { FINALIZADA: 5 },
+    }],
   },
   coberturaNecesidades: {
     fuente: 'DSSD_DB',
@@ -191,6 +213,8 @@ describe('DashboardAuditorComponent', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 1, 23, 30));
     sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [DashboardAuditorComponent],
@@ -203,6 +227,7 @@ describe('DashboardAuditorComponent', () => {
   afterEach(() => {
     httpMock.verify();
     sessionStorage.clear();
+    vi.useRealTimers();
   });
 
   it('debería mostrar el formulario de login si no hay sesión de auditor', () => {
@@ -241,10 +266,17 @@ describe('DashboardAuditorComponent', () => {
 
     expect(auth.rol()).toBe('AUDITOR');
 
-    const indReq = httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores`);
+    expect(comp.desde()).toBe('2026-12-01');
+    expect(comp.hasta()).toBe('2026-12-11');
+    const indReq = httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores?desde=2026-12-01&hasta=2026-12-11`);
     expect(indReq.request.method).toBe('GET');
     indReq.flush(MOCK_INDICADORES);
 
+    fixture.detectChanges();
+    expect(comp.vistaActiva()).toBe('operacion');
+    expect((fixture.nativeElement as HTMLElement).querySelector('.tab-btn.active')?.textContent).toContain('Operación (DSSD)');
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-bonita-metricas')).toBeNull();
+    comp.cambiarVista('todos');
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Indicadores Operativos — RescueSync');
@@ -253,8 +285,154 @@ describe('DashboardAuditorComponent', () => {
     expect(text).toContain('Agua potable');
     expect(text).toContain('agente_coordinador_1');
     expect(text).toContain('Exportar datos estructurados');
-    expect(text).toContain('JSON completo');
-    expect(text).toContain('CSV completo');
+    expect(text).toContain('Datos a exportar');
+    expect(text).toContain('JSON');
+    expect(text).toContain('CSV');
     expect(text).toContain('XML');
+    expect(text).toContain('Ofertas conjuntas por emergencia y estado');
+    expect(text).toContain('#18');
+    const bloques = fixture.nativeElement.querySelectorAll('app-ofertas-conjuntas-emergencias');
+    expect(bloques[0].textContent).toContain('Ofertas parciales por emergencia y estado');
+    expect(bloques[0].textContent).toContain('#12');
+    expect(bloques[1].textContent).toContain('Ofertas conjuntas por emergencia y estado');
+    expect(bloques[1].textContent).toContain('#18');
+    const orden = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('app-ofertas-conjuntas-emergencias, app-linea-tiempo-emergencias'));
+    expect(orden[2].tagName.toLowerCase()).toBe('app-linea-tiempo-emergencias');
+    expect(orden[2].textContent).toContain('Tiempo hasta la primera oferta y la adjudicación');
+    const ids = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[id]')).map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('calcula los diez días siguientes con fecha local al cambiar de mes y año', () => {
+    vi.setSystemTime(new Date(2026, 11, 25, 23, 55));
+    const fixture = TestBed.createComponent(DashboardAuditorComponent);
+    expect(fixture.componentInstance.desde()).toBe('2026-12-25');
+    expect(fixture.componentInstance.hasta()).toBe('2027-01-04');
+  });
+
+  it('muestra el indicador con un aviso si el servicio activo todavía no devuelve su sección', () => {
+    sessionStorage.setItem('rescuesync.sesion', JSON.stringify({
+      token: 'sesion-prueba',
+      usuario: { id: 10, username: 'auditor', nombre: 'Adrián', apellido: 'Auditor', rol: 'AUDITOR' },
+    }));
+    const fixture = TestBed.createComponent(DashboardAuditorComponent);
+    fixture.componentInstance.cambiarVista('bonita');
+    fixture.detectChanges();
+    const { ofertasConjuntasPorEmergencia, ...respuestaAnterior } = MOCK_INDICADORES;
+    httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores?desde=2026-12-01&hasta=2026-12-11`).flush(respuestaAnterior);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Ofertas conjuntas por emergencia y estado');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('No se recibieron datos de este indicador');
+    expect(root.querySelector('#conjuntas-titulo')).toBeNull();
+
+    const recargar = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('Volver a cargar'))!;
+    recargar.click();
+    httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores?desde=2026-12-01&hasta=2026-12-11`).flush(MOCK_INDICADORES);
+    fixture.detectChanges();
+    expect(root.querySelector('#conjuntas-titulo')).not.toBeNull();
+    expect(root.querySelector('#conjuntas-no-disponible-titulo')).toBeNull();
+  });
+
+  function cargarTablero() {
+    sessionStorage.setItem('rescuesync.sesion', JSON.stringify({
+      token: 'sesion-prueba',
+      usuario: { id: 10, username: 'auditor', nombre: 'Adrián', apellido: 'Auditor', rol: 'AUDITOR' },
+    }));
+    const fixture = TestBed.createComponent(DashboardAuditorComponent);
+    fixture.detectChanges();
+    const datos = { ...MOCK_INDICADORES, desde: '2026-12-01', hasta: '2026-12-11' };
+    httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores?desde=2026-12-01&hasta=2026-12-11`).flush(datos);
+    fixture.detectChanges();
+    return { fixture, datos, comp: fixture.componentInstance };
+  }
+
+  it('renderiza el selector de exportación según la vista y descarta selecciones ocultas', async () => {
+    const { fixture, comp } = cargarTablero();
+    const opciones = () => Array.from((fixture.nativeElement as HTMLElement)
+      .querySelectorAll<HTMLSelectElement>('#indicador-exportacion option')).map((op) => op.value);
+    expect(opciones()).toHaveLength(9);
+    expect(opciones()).toContain('gravedad');
+    expect(opciones()).not.toContain('linea-tiempo-emergencias');
+    comp.seleccionarExportacion('gravedad');
+    comp.cambiarVista('bonita');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(opciones()).toHaveLength(6);
+    expect(opciones()).toContain('bonita-estados');
+    expect(opciones()).toContain('parciales-emergencias');
+    expect(opciones()).not.toContain('cobertura');
+    expect(opciones()).not.toContain('bonita-tiempos');
+    expect(comp.seleccionExportacionValida()).toBe('vista');
+    comp.cambiarVista('todos');
+    fixture.detectChanges();
+    expect(opciones()).toHaveLength(14);
+  });
+
+  it('exporta la vista y selección actuales con el período cargado aunque se editen fechas sin aplicarlas', () => {
+    const { comp, datos } = cargarTablero();
+    const service = TestBed.inject(ExportacionAuditorService);
+    const json = vi.spyOn(service, 'exportarJson').mockReturnValue('reporte.json');
+    const csv = vi.spyOn(service, 'exportarCsv').mockReturnValue('reporte.csv');
+    const xml = vi.spyOn(service, 'exportarXml').mockReturnValue('reporte.xml');
+    comp.desde.set('2026-12-05');
+    comp.hasta.set('2026-12-07');
+    comp.cambiarVista('bonita');
+    comp.seleccionarExportacion('bonita-usuarios');
+    comp.exportarJson(); comp.exportarCsv(); comp.exportarXml();
+    for (const exporter of [json, csv, xml]) {
+      expect(exporter).toHaveBeenCalledExactlyOnceWith(datos, 'bonita', 'bonita-usuarios');
+    }
+    expect(comp.indicadores()?.desde).toBe('2026-12-01');
+    expect(comp.indicadores()?.hasta).toBe('2026-12-11');
+  });
+
+  it('deshabilita las exportaciones durante la carga y usa los datos del nuevo período al terminar', () => {
+    const { fixture, comp } = cargarTablero();
+    const service = TestBed.inject(ExportacionAuditorService);
+    const json = vi.spyOn(service, 'exportarJson').mockReturnValue('reporte.json');
+    const csv = vi.spyOn(service, 'exportarCsv').mockReturnValue('reporte.csv');
+    const xml = vi.spyOn(service, 'exportarXml').mockReturnValue('reporte.xml');
+    comp.desde.set('2026-11-01');
+    comp.hasta.set('2026-11-30');
+    comp.cargarIndicadores();
+    fixture.detectChanges();
+    expect(comp.exportacionHabilitada()).toBe(false);
+    for (const boton of (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.btn-export')) {
+      expect(boton.disabled).toBe(true);
+    }
+    comp.exportarJson(); comp.exportarCsv(); comp.exportarXml();
+    for (const exporter of [json, csv, xml]) expect(exporter).not.toHaveBeenCalled();
+    const nuevo = { ...MOCK_INDICADORES, desde: '2026-11-01', hasta: '2026-11-30',
+      totales: { ...MOCK_INDICADORES.totales, emergencias: 99 } };
+    httpMock.expectOne(`${environment.apiUrl}/auditor/indicadores?desde=2026-11-01&hasta=2026-11-30`).flush(nuevo);
+    comp.exportarJson(); comp.exportarCsv(); comp.exportarXml();
+    for (const exporter of [json, csv, xml]) {
+      expect(exporter).toHaveBeenCalledExactlyOnceWith(nuevo, 'operacion', 'vista');
+    }
+  });
+
+  it('imprime solo la selección y el período aplicados, aunque haya fechas editadas sin aplicar', async () => {
+    const { comp, datos } = cargarTablero();
+    const pdf = vi.spyOn(TestBed.inject(ReportePdfAuditorService), 'imprimir').mockResolvedValue();
+    comp.desde.set('2026-12-05');
+    comp.hasta.set('2026-12-07');
+    comp.seleccionarExportacion('gravedad');
+    await comp.imprimirReporte();
+    expect(pdf).toHaveBeenCalledExactlyOnceWith(datos, 'operacion', 'gravedad');
+    expect(comp.preparandoPdf()).toBe(false);
+  });
+
+  it('evita imprimir mientras se carga otro período y muestra un error si falla la preparación', async () => {
+    const { comp } = cargarTablero();
+    const pdf = vi.spyOn(TestBed.inject(ReportePdfAuditorService), 'imprimir').mockRejectedValue(new Error('No se pudo abrir la impresión.'));
+    comp.cargando.set(true);
+    await comp.imprimirReporte();
+    expect(pdf).not.toHaveBeenCalled();
+    comp.cargando.set(false);
+    await comp.imprimirReporte();
+    expect(comp.error()).toBe('No se pudo abrir la impresión.');
+    expect(comp.preparandoPdf()).toBe(false);
   });
 });

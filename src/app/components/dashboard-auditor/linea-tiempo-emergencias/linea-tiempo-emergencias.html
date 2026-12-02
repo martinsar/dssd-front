@@ -1,0 +1,131 @@
+<section class="tiempo-card" aria-labelledby="linea-tiempo-titulo">
+  <header>
+    <div>
+      <h2 id="linea-tiempo-titulo">Tiempo hasta la primera oferta y la adjudicación</h2>
+      <p>Línea de tiempo de emergencias con casos activos en Bonita. Incluye ofertas parciales y conjuntas de todas sus convocatorias.</p>
+    </div>
+    <span class="fuente">{{ datos().fuente }}</span>
+  </header>
+  <p class="aclaracion">La línea de tiempo incluye todas las ofertas recibidas y la primera adjudicación formal, medidas desde el inicio de la emergencia. Se usa la hora de inicio del caso en Bonita y el alta de cada oferta cuando están disponibles. Los registros sin hora se comparan en días calendario. El período filtra por fecha de registro de la emergencia.</p>
+
+  @if (!datos().bonitaDisponible) {
+    <p role="status" class="aviso">Bonita no disponible. No se pueden confirmar los casos activos. {{ datos().mensaje }}</p>
+  } @else if (filas().length === 0) {
+    <p class="aclaracion">No hay emergencias con casos activos en Bonita para el período seleccionado.</p>
+  } @else {
+    <p class="aclaracion">Resumen de los casos activos del período.</p>
+    <dl class="resumen">
+      <div><dt>Emergencias</dt><dd>{{ filas().length }}</dd></div>
+      <div><dt>Ofertas recibidas</dt><dd>{{ totalOfertas() }}</dd></div>
+      <div><dt>Con fecha de adjudicación</dt><dd>{{ conAdjudicacion() }}</dd></div>
+    </dl>
+    <div class="selector-emergencia">
+      <label for="linea-tiempo-emergencia">Emergencia</label>
+      <select id="linea-tiempo-emergencia" aria-describedby="linea-tiempo-seleccion-ayuda"
+        [ngModel]="emergenciaSeleccionada()?.emergenciaId"
+        (ngModelChange)="emergenciaIdSeleccionada.set($event)">
+        @for (emergencia of filas(); track emergencia.emergenciaId) {
+          <option [ngValue]="emergencia.emergenciaId">#{{ emergencia.emergenciaId }} · {{ emergencia.tipoDesastre || 'Sin tipo' }} · {{ emergencia.zonaAfectada || 'Sin zona' }}</option>
+        }
+      </select>
+      <p id="linea-tiempo-seleccion-ayuda">Elegí una emergencia para ver su línea de tiempo.</p>
+    </div>
+    <ul class="leyenda" aria-label="Hitos de la línea de tiempo">
+      <li><i class="inicio"></i>Inicio</li>
+      <li><i class="oferta"></i>Ofertas recibidas</li>
+      <li><i class="adjudicacion"></i>Primera adjudicación formal</li>
+    </ul>
+    <p class="aclaracion">Escala ajustada a la emergencia seleccionada: tiempo transcurrido desde su inicio. Los hitos pendientes o sin fecha no se dibujan como si hubieran ocurrido.</p>
+    @if (emergenciaSeleccionada(); as fila) {
+      <article class="emergencia" [attr.data-emergencia]="fila.emergenciaId">
+        <div class="cabecera-fila">
+          <h3>#{{ fila.emergenciaId }} · {{ fila.tipoDesastre || 'Sin tipo' }}<small>{{ fila.zonaAfectada || 'Sin zona' }} · Caso Bonita {{ fila.caseId }}</small></h3>
+          <span class="precision">{{ fila.unidadTiempo === 'HORAS' ? 'Con precisión horaria' : 'Días calendario · sin precisión horaria' }}</span>
+        </div>
+        @if (fila.inicio.fecha !== null) {
+          <div class="grafico-scroll" tabindex="0" role="region" [attr.aria-label]="'Línea de tiempo de emergencia #' + fila.emergenciaId">
+            <svg [attr.viewBox]="'0 0 1000 ' + alturaGrafico()" role="img" [attr.aria-label]="descripcion(fila)">
+              <title>{{ descripcion(fila) }}</title>
+              @for (marca of marcas(); track $index) {
+                <line class="guia" [attr.x1]="posicion(marca)" [attr.x2]="posicion(marca)" y1="27" [attr.y2]="alturaGrafico() - 20"></line>
+                <text [attr.x]="posicion(marca)" y="17" text-anchor="middle">{{ tiempoEje(marca) }}</text>
+              }
+              <line class="base" x1="60" x2="940" y1="50" y2="50"></line>
+              @for (oferta of ofertasGraficables(); track oferta.ofertaId; let i = $index) {
+                <text x="70" [attr.y]="73 + i * 44">Oferta #{{ oferta.ofertaId }}</text>
+                <text x="940" [attr.y]="73 + i * 44" text-anchor="end">{{ tiempo(fila, oferta.recepcion) }}</text>
+                <path class="recorrido oferta" [attr.d]="'M 60 50 V ' + (85 + i * 44) + ' H ' + x(fila, oferta.recepcion)"></path>
+                <circle class="nodo oferta" [attr.data-oferta]="oferta.ofertaId" [attr.cx]="x(fila, oferta.recepcion)" [attr.cy]="85 + i * 44" r="6">
+                  <title>Oferta #{{ oferta.ofertaId }} · {{ oferta.organizacion || 'Sin organización' }} · {{ tiempo(fila, oferta.recepcion) }} desde el inicio</title>
+                </circle>
+              }
+              @if (fila.primeraAdjudicacion.transcurrido !== null) {
+                <text x="70" [attr.y]="yAdjudicacion() - 12">Primera adjudicación</text>
+                <text x="940" [attr.y]="yAdjudicacion() - 12" text-anchor="end">{{ tiempo(fila, fila.primeraAdjudicacion) }}</text>
+                <path class="recorrido adjudicacion" [attr.d]="'M 60 50 V ' + yAdjudicacion() + ' H ' + x(fila, fila.primeraAdjudicacion)"></path>
+                <circle class="nodo adjudicacion" [attr.cx]="x(fila, fila.primeraAdjudicacion)" [attr.cy]="yAdjudicacion()" r="6">
+                  <title>Primera adjudicación: {{ tiempo(fila, fila.primeraAdjudicacion) }}</title>
+                </circle>
+              }
+              <circle class="nodo inicio" cx="60" cy="50" r="7"><title>Inicio de la emergencia</title></circle>
+              <text x="60" [attr.y]="alturaGrafico() - 5" text-anchor="middle">Inicio</text>
+            </svg>
+          </div>
+        }
+        <dl class="hitos">
+          @for (hito of hitos(fila); track hito.clave) {
+            <div [class]="'hito ' + hito.clave">
+              <dt>{{ hito.nombre }}</dt>
+              <dd>
+                <strong>{{ tiempo(fila, hito.dato) }}</strong>
+                @if (hito.dato.fechaHora) {
+                  <span>{{ hito.dato.fechaHora | date: 'dd/MM/yyyy HH:mm:ss' }}</span>
+                } @else if (hito.dato.fecha) {
+                  <span>{{ hito.dato.fecha | date: 'dd/MM/yyyy' }} · hora no registrada</span>
+                }
+                <small>{{ fuenteHito(hito.dato) }}</small>
+              </dd>
+            </div>
+          }
+        </dl>
+        @if (fila.observacion) { <p class="observacion">{{ fila.observacion }}</p> }
+        @if (ofertasSeleccionadas().length > ofertasGraficables().length) {
+          <p class="observacion">{{ ofertasSeleccionadas().length - ofertasGraficables().length }} ofertas no tienen un tiempo calculable. Sus datos figuran en el detalle de recepción.</p>
+        }
+        @if (fila.ofertasRecibidas === undefined) {
+          <p class="observacion" role="status">No se recibió el detalle de ofertas. Volvé a cargar el tablero.</p>
+        } @else if (ofertasSeleccionadas().length === 0) {
+          <p class="aclaracion">Esta emergencia todavía no tiene ofertas recibidas.</p>
+        } @else {
+          <details class="detalle-ofertas" open>
+            <summary>Detalle de las {{ ofertasSeleccionadas().length }} ofertas recibidas</summary>
+            <div class="tabla-scroll" tabindex="0" role="region" aria-label="Recepción de todas las ofertas de la emergencia seleccionada">
+              <table>
+                <thead><tr><th>Oferta</th><th>Convocatoria</th><th>Modalidad</th><th>Organización</th><th>Recurso</th><th>Cantidad</th><th>Estado actual</th><th>Recepción</th><th>Desde el inicio</th></tr></thead>
+                <tbody>
+                  @for (oferta of ofertasSeleccionadas(); track oferta.ofertaId) {
+                    <tr [attr.data-oferta]="oferta.ofertaId">
+                      <th scope="row">#{{ oferta.ofertaId }}</th>
+                      <td>#{{ oferta.convocatoriaId }}</td>
+                      <td>{{ oferta.ofertaConjuntaId === null ? 'Parcial' : 'Conjunta #' + oferta.ofertaConjuntaId }}</td>
+                      <td>{{ oferta.organizacion || 'Sin organización' }}</td>
+                      <td>{{ oferta.recurso || 'Sin recurso' }}</td>
+                      <td>{{ oferta.cantidad ?? '—' }}</td>
+                      <td>{{ etiquetaEstadoOferta(oferta.estadoOferta) }}</td>
+                      <td>
+                        @if (oferta.recepcion.fechaHora) { {{ oferta.recepcion.fechaHora | date: 'dd/MM/yyyy HH:mm:ss' }} }
+                        @else if (oferta.recepcion.fecha) { {{ oferta.recepcion.fecha | date: 'dd/MM/yyyy' }}<small>Hora no registrada</small> }
+                        @else { Fecha no disponible }
+                      </td>
+                      <td>{{ tiempo(fila, oferta.recepcion) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        }
+      </article>
+    }
+  }
+</section>

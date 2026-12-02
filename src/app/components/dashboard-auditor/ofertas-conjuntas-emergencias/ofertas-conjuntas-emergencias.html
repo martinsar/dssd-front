@@ -1,0 +1,141 @@
+<section class="conjuntas-card" [attr.aria-labelledby]="modalidad() + '-titulo'">
+  <header>
+    <div>
+      <h2 [id]="modalidad() + '-titulo'">Ofertas {{ modalidad() }} por emergencia y estado</h2>
+      <p>{{ esParcial() ? 'Ofertas individuales de emergencias con casos activos en Bonita.' : 'Consorcios y lotes ofertados de emergencias con casos activos en Bonita.' }}</p>
+    </div>
+    <div class="acciones">
+      <span class="fuente">{{ datos().fuente }}</span>
+      <button type="button" (click)="limpiarFiltros()" [disabled]="!emergenciaSeleccionada()">Limpiar selección</button>
+    </div>
+  </header>
+
+  <p class="aclaracion">{{ esParcial() ? 'Cada lote individual que no pertenece a una oferta conjunta se cuenta como una oferta parcial.' : 'Cada oferta conjunta se cuenta una vez.' }} Los estados de los lotes ofertados provienen de RescueSync y el estado del caso, de Bonita. El período se aplica a la fecha de registro de la emergencia.</p>
+
+  @if (!datos().bonitaDisponible) {
+    <p class="aviso" role="status">Bonita no disponible. No se pueden confirmar los casos activos. Volvé a cargar el tablero. {{ datos().mensaje }}</p>
+  }
+
+  @if (filas().length === 0) {
+    @if (datos().bonitaDisponible) {
+      <p class="aclaracion">No hay emergencias con casos activos en Bonita para el período y la selección actual.</p>
+    }
+  } @else {
+    <dl class="resumen" [class.resumen-parcial]="esParcial()">
+      <div><dt>Emergencias</dt><dd>{{ filas().length }}</dd></div>
+      <div><dt>{{ esParcial() ? 'Ofertas parciales' : 'Ofertas conjuntas únicas' }}</dt><dd>{{ resumen().ofertas }}</dd></div>
+      @if (!esParcial()) {
+        <div><dt>Lotes ofertados</dt><dd>{{ resumen().lotes }}</dd></div>
+      }
+    </dl>
+
+    <div class="graficos">
+      <article class="grafico" [attr.aria-labelledby]="modalidad() + '-emergencia-grafico'">
+        <h3 [id]="modalidad() + '-emergencia-grafico'">Ofertas {{ modalidad() }} por emergencia</h3>
+        <p>{{ esParcial() ? 'Cantidad de ofertas individuales.' : 'Cantidad de consorcios únicos.' }} Seleccioná una barra para filtrar por emergencia.</p>
+        <div class="eje fila-grafico" aria-hidden="true">
+          <span>Emergencia</span>
+          <div>@for (marca of marcasEje(maxOfertas()); track marca) {
+            <span [style.left.%]="ancho(marca, maxOfertas())">{{ marca }}</span>
+          }</div>
+          <span>Total</span>
+        </div>
+        <div class="series" tabindex="0" role="region" [attr.aria-label]="'Barras de ofertas ' + modalidad() + ' por emergencia, ordenadas por cantidad'">
+          @for (fila of filasOrdenadas(); track fila.emergenciaId) {
+            <button type="button" class="fila-grafico barra-emergencia"
+              [attr.data-emergencia]="fila.emergenciaId"
+              [attr.aria-label]="'Emergencia #' + fila.emergenciaId + ': ' + fila.ofertas + ' ofertas ' + modalidad()"
+              [attr.aria-pressed]="emergenciaSeleccionada() === '' + fila.emergenciaId"
+              (click)="seleccionarEmergencia(fila.emergenciaId)">
+              <span class="etiqueta-serie"><strong>#{{ fila.emergenciaId }} · {{ fila.tipoDesastre || 'Sin tipo' }}</strong><small>{{ fila.zonaAfectada || 'Sin zona' }}</small></span>
+              <span class="pista"><span class="relleno" [style.width.%]="ancho(fila.ofertas, maxOfertas())"></span></span>
+              <strong class="cantidad">{{ fila.ofertas }}</strong>
+            </button>
+          }
+        </div>
+      </article>
+
+      <article class="grafico grafico-lotes" [attr.aria-labelledby]="modalidad() + '-lotes-estado-grafico'">
+        <h3 [id]="modalidad() + '-lotes-estado-grafico'">{{ esParcial() ? 'Ofertas parciales por emergencia y estado local' : 'Lotes ofertados por emergencia y estado local' }}</h3>
+        <p>{{ esParcial() ? 'Cada barra reúne las ofertas individuales de una emergencia.' : 'Cada barra suma los lotes de las ofertas conjuntas de una emergencia.' }} Sus colores muestran el estado local de cada lote; el ancho representa la cantidad absoluta.</p>
+        @if (resumen().lotes === 0) {
+          <p class="aviso-lotes">{{ esParcial() ? 'Las emergencias seleccionadas no tienen ofertas parciales.' : 'Las emergencias seleccionadas no tienen lotes ofertados en ofertas conjuntas.' }}</p>
+        } @else {
+          <ul class="leyenda" aria-label="Estados locales de los lotes ofertados y sus totales">
+            @for (estado of leyendaLotes(); track estado.id) {
+              <li><span class="muestra" [style.background-color]="estado.color" aria-hidden="true"></span>{{ estado.etiqueta }} <strong>{{ estado.cantidad }}</strong></li>
+            }
+          </ul>
+        }
+        <div class="eje fila-grafico" aria-hidden="true">
+          <span>Emergencia</span>
+          <div>@for (marca of marcasEje(maxLotes()); track marca) {
+            <span [style.left.%]="ancho(marca, maxLotes())">{{ marca }}</span>
+          }</div>
+          <span>{{ esParcial() ? 'Ofertas' : 'Lotes' }}</span>
+        </div>
+        <div class="series" tabindex="0" role="region" [attr.aria-label]="esParcial() ? 'Barras apiladas de ofertas parciales por emergencia y estado local' : 'Barras apiladas de lotes ofertados por emergencia y estado local'">
+          @for (fila of filasOrdenadas(); track fila.emergenciaId) {
+            <div class="fila-lotes" [attr.data-emergencia]="fila.emergenciaId">
+              <div class="fila-grafico">
+                <span class="etiqueta-serie"><strong>#{{ fila.emergenciaId }} · {{ fila.tipoDesastre || 'Sin tipo' }}</strong><small>Caso Bonita {{ fila.caseId ?? 'sin asociar' }}</small></span>
+                <div class="pista apilada" role="img" [attr.aria-label]="'Emergencia #' + fila.emergenciaId + ': ' + descripcionLotes(fila)">
+                  @for (estado of estadosLotes; track estado.id) {
+                    @if (fila.lotesPorEstado[estado.id]; as cantidad) {
+                      <span class="segmento" aria-hidden="true" [attr.data-estado]="estado.id"
+                        [style.width.%]="ancho(cantidad, maxLotes())" [style.background-color]="estado.color"
+                        [title]="estado.etiqueta + ': ' + cantidad + (esParcial() ? ' ofertas parciales' : ' lotes ofertados')">
+                        @if (ancho(cantidad, maxLotes()) >= 8) { {{ cantidad }} }
+                      </span>
+                    }
+                  }
+                </div>
+                <strong class="cantidad">{{ fila.lotesOfertados }}</strong>
+              </div>
+              <p class="composicion">{{ descripcionLotes(fila) }}</p>
+            </div>
+          }
+        </div>
+      </article>
+    </div>
+
+    <p class="aclaracion">Se incluyen las {{ filas().length }} emergencias con caso activo en Bonita del filtro, también las que tienen cero ofertas {{ modalidad() }}. Los listados de barras se pueden desplazar para ver todas las emergencias.</p>
+
+    <details class="detalle" (toggle)="actualizarAlturaDetalle()">
+      <summary>Ver detalle de los datos</summary>
+    <div class="tabla-scroll" tabindex="0" role="region" [attr.aria-label]="'Detalle de ofertas ' + modalidad() + ' por emergencia y estado'">
+      <table #tablaDetalle>
+        <caption>Estados actuales. El período se aplica a la fecha de registro de la emergencia.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Emergencia</th>
+            <th scope="col">Caso Bonita</th>
+            <th scope="col">Ofertas {{ modalidad() }}</th>
+            @if (!esParcial()) {
+              <th scope="col">Total de lotes ofertados</th>
+            }
+            @for (estado of estadosDetalle; track estado.id) {
+              <th scope="col">{{ esParcial() ? 'Ofertas parciales:' : 'Lotes ofertados:' }} {{ estado.etiqueta }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (fila of filas(); track fila.emergenciaId) {
+            <tr>
+              <th scope="row">#{{ fila.emergenciaId }} — {{ fila.tipoDesastre || 'Sin tipo' }}<small>{{ fila.zonaAfectada || 'Sin zona' }}</small></th>
+              <td>{{ fila.caseId ?? '—' }}</td>
+              <td>{{ fila.ofertas }}</td>
+              @if (!esParcial()) {
+                <td>{{ fila.lotesOfertados }}</td>
+              }
+              @for (estado of estadosDetalle; track estado.id) {
+                <td>{{ fila.lotesPorEstado[estado.id] ?? 0 }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    </details>
+  }
+</section>

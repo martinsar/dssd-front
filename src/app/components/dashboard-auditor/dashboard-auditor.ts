@@ -6,19 +6,17 @@ import { environment } from '../../../environments/environment';
 import { CantidadPorEtiquetaDto, IndicadoresDto } from '../../models/indicadores.model';
 import { AuditorService } from '../../services/auditor.service';
 import { AuthService } from '../../core/auth/auth.service';
-import {
-  ExportacionAuditorService,
-  OPCIONES_TABLAS_CSV,
-  TablaExportable,
-} from '../../services/exportacion-auditor.service';
+import { ExportacionAuditorService } from '../../services/exportacion-auditor.service';
+import { ReportePdfAuditorService } from '../../services/reporte-pdf-auditor.service';
+import { ETIQUETAS_VISTAS, SeleccionExportacion, VistaTablero, opcionesDeExportacion } from '../../shared/reporte-auditor';
 import { BonitaMetricasComponent } from './bonita-metricas/bonita-metricas';
-
-type VistaTablero = 'todos' | 'operacion' | 'bonita';
+import { OfertasConjuntasEmergenciasComponent } from './ofertas-conjuntas-emergencias/ofertas-conjuntas-emergencias';
+import { LineaTiempoEmergenciasComponent } from './linea-tiempo-emergencias/linea-tiempo-emergencias';
 
 @Component({
   selector: 'app-dashboard-auditor',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, BonitaMetricasComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, BonitaMetricasComponent, OfertasConjuntasEmergenciasComponent, LineaTiempoEmergenciasComponent],
   templateUrl: './dashboard-auditor.html',
   styleUrl: './dashboard-auditor.scss',
 })
@@ -26,6 +24,7 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auditorService = inject(AuditorService);
   private readonly exportacionService = inject(ExportacionAuditorService);
+  private readonly reportePdfService = inject(ReportePdfAuditorService);
   readonly authService = inject(AuthService);
   readonly estaAutenticado = this.authService.autenticado;
   readonly esAuditor = computed(() => this.authService.rol() === 'AUDITOR');
@@ -36,12 +35,20 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
   readonly errorLogin = signal<string | null>(null);
   readonly iniciandoSesion = signal(false);
 
-  readonly desde = signal<string>('');
-  readonly hasta = signal<string>('');
-  readonly vistaActiva = signal<VistaTablero>('todos');
-  readonly tablaCsvSeleccionada = signal<TablaExportable>('cobertura');
+  private readonly fechaActual = new Date();
+  readonly desde = signal<string>(this.fechaPredeterminada(0));
+  readonly hasta = signal<string>(this.fechaPredeterminada(10));
+  readonly vistaActiva = signal<VistaTablero>('operacion');
+  readonly seleccionExportacion = signal<SeleccionExportacion>('vista');
   readonly mensajeExportacion = signal<string | null>(null);
-  readonly opcionesTablasCsv = OPCIONES_TABLAS_CSV;
+  readonly preparandoPdf = signal(false);
+  readonly opcionesExportacion = computed(() => opcionesDeExportacion(this.vistaActiva()));
+  readonly nombreVista = computed(() => ETIQUETAS_VISTAS[this.vistaActiva()]);
+  readonly exportacionHabilitada = computed(() => !!this.indicadores() && !this.cargando());
+  readonly seleccionExportacionValida = computed(() => {
+    const seleccion = this.seleccionExportacion();
+    return seleccion === 'vista' || this.opcionesExportacion().some((op) => op.id === seleccion) ? seleccion : 'vista';
+  });
 
   private avisoExportTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -69,10 +76,6 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
     }
     return [
       data.estadosCasosBonita.disponible,
-      data.tiemposPorEtapa.disponible,
-      data.cuellosDeBotellaBonita.disponible,
-      data.tiemposEsperaVsEjecucionBonita.disponible,
-      data.tiemposResolucionCruzados.disponible,
       data.actividadUsuariosBonita.disponible,
     ].filter(Boolean).length;
   });
@@ -81,6 +84,12 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
     if (this.estaAutenticado() && this.esAuditor()) {
       this.cargarIndicadores();
     }
+  }
+
+  private fechaPredeterminada(dias: number): string {
+    const fecha = new Date(this.fechaActual.getTime());
+    fecha.setDate(fecha.getDate() + dias);
+    return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
   }
 
   ngOnDestroy(): void {
@@ -136,6 +145,7 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
 
     this.cargando.set(true);
     this.error.set(null);
+    this.mensajeExportacion.set(null);
 
     this.auditorService.getIndicadores(fechaDesde || null, fechaHasta || null).subscribe({
       next: (datos) => {
@@ -163,46 +173,54 @@ export class DashboardAuditorComponent implements OnInit, OnDestroy {
 
   cambiarVista(vista: VistaTablero): void {
     this.vistaActiva.set(vista);
+    this.seleccionExportacion.set(this.seleccionExportacionValida());
+    this.mensajeExportacion.set(null);
+  }
+
+  seleccionarExportacion(seleccion: SeleccionExportacion): void {
+    this.seleccionExportacion.set(seleccion);
+    this.seleccionExportacion.set(this.seleccionExportacionValida());
+    this.mensajeExportacion.set(null);
   }
 
   exportarJson(): void {
     const data = this.indicadores();
-    if (!data) {
+    if (!data || !this.exportacionHabilitada()) {
       return;
     }
-    const archivo = this.exportacionService.exportarJson(data);
+    const archivo = this.exportacionService.exportarJson(data, this.vistaActiva(), this.seleccionExportacionValida());
     this.notificarExportacion(`Exportado: ${archivo}`);
   }
 
-  exportarCsvCompleto(): void {
+  exportarCsv(): void {
     const data = this.indicadores();
-    if (!data) {
+    if (!data || !this.exportacionHabilitada()) {
       return;
     }
-    const archivo = this.exportacionService.exportarCsvCompleto(data);
-    this.notificarExportacion(`Exportado: ${archivo}`);
-  }
-
-  exportarCsvTablaSeleccionada(): void {
-    const data = this.indicadores();
-    if (!data) {
-      return;
-    }
-    const archivo = this.exportacionService.exportarCsvTabla(this.tablaCsvSeleccionada(), data);
+    const archivo = this.exportacionService.exportarCsv(data, this.vistaActiva(), this.seleccionExportacionValida());
     this.notificarExportacion(`Exportado: ${archivo}`);
   }
 
   exportarXml(): void {
     const data = this.indicadores();
-    if (!data) {
+    if (!data || !this.exportacionHabilitada()) {
       return;
     }
-    const archivo = this.exportacionService.exportarXml(data);
+    const archivo = this.exportacionService.exportarXml(data, this.vistaActiva(), this.seleccionExportacionValida());
     this.notificarExportacion(`Exportado: ${archivo}`);
   }
 
-  imprimirReporte(): void {
-    window.print();
+  async imprimirReporte(): Promise<void> {
+    const data = this.indicadores();
+    if (!data || !this.exportacionHabilitada() || this.preparandoPdf()) return;
+    this.preparandoPdf.set(true);
+    try {
+      await this.reportePdfService.imprimir(data, this.vistaActiva(), this.seleccionExportacionValida());
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'No se pudo preparar el reporte PDF.');
+    } finally {
+      this.preparandoPdf.set(false);
+    }
   }
 
   private notificarExportacion(mensaje: string): void {

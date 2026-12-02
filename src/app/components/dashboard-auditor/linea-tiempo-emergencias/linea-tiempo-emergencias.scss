@@ -1,0 +1,60 @@
+:host { display: block; }
+.tiempo-card { padding: 22px; border: 1px solid var(--dash-border); border-radius: 14px; background: var(--dash-surface); color: var(--dash-text); }
+header, .cabecera-fila { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; }
+h2 { margin: 0; font-size: 20px; }
+h3 { margin: 0; font-size: 15px; }
+:is(p, small, .precision) { color: var(--dash-text-muted); font-size: 12px; line-height: 1.6; }
+small { display: block; font-weight: 400; }
+.fuente { background: var(--dash-purple-soft); color: var(--dash-purple-ink); padding: 5px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+.aviso, .observacion { background: var(--dash-surface-2); border-left: 3px solid var(--dash-slate); padding: 10px; }
+.resumen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
+.resumen > div { padding: 14px; border-radius: 8px; background: var(--dash-surface-2); }
+.resumen dt { font-size: 12px; color: var(--dash-text-muted); }
+.resumen dd { font-size: 26px; font-weight: 700; margin: 6px 0 0; }
+.selector-emergencia { display: grid; gap: 6px; max-width: 620px; margin: 20px 0; }
+.selector-emergencia label { font-size: 13px; font-weight: 600; }
+.selector-emergencia select { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--dash-border); border-radius: 7px; background: var(--dash-surface); color: var(--dash-text); }
+.selector-emergencia select:focus-visible { outline: 2px solid var(--dash-indigo); outline-offset: 2px; }
+.selector-emergencia p { margin: 0; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 18px; padding: 0; list-style: none; font-size: 12px; }
+.leyenda li { display: flex; align-items: center; gap: 7px; }
+.leyenda i { width: 10px; height: 10px; border-radius: 50%; }
+i.inicio { background: var(--dash-slate); }
+i.oferta { background: var(--dash-blue); }
+i.adjudicacion { background: var(--dash-green); }
+.emergencia { padding: 18px 0; border-top: 1px solid var(--dash-border); }
+.grafico-scroll { overflow: auto; max-height: 560px; }
+.grafico-scroll:focus-visible { outline: 2px solid var(--dash-indigo); }
+svg { display: block; width: 100%; height: auto; min-width: 600px; }
+svg text { fill: var(--dash-text-muted); font: 12px sans-serif; }
+.guia { stroke: var(--dash-border); stroke-dasharray: 3 4; }
+.base { stroke: var(--dash-track); stroke-width: 2; }
+.recorrido { fill: none; stroke-width: 3; }
+path.oferta { stroke: var(--dash-blue); }
+path.adjudicacion { stroke: var(--dash-green); }
+circle.oferta { fill: var(--dash-blue); }
+circle.adjudicacion { fill: var(--dash-green); }
+circle.inicio { fill: var(--dash-slate); }
+.hitos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 8px 0; }
+.hito { padding-left: 10px; border-left: 3px solid var(--dash-slate); }
+.hito.oferta { border-color: var(--dash-blue); }
+.hito.adjudicacion { border-color: var(--dash-green); }
+.hito dt { font-size: 12px; color: var(--dash-text-muted); }
+.hito dd { margin: 6px 0 0; font-size: 13px; }
+.hito dd > span { display: block; margin-top: 6px; }
+.detalle-ofertas { margin-top: 18px; font-size: 12px; }
+summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+.tabla-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--dash-border); }
+thead { background: var(--dash-surface-2); }
+@media (max-width: 760px) {
+  .tiempo-card { padding: 14px; }
+  .resumen, .hitos { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  .selector-emergencia { display: none; }
+  .grafico-scroll { overflow: visible; max-height: none; }
+  svg { min-width: 0; }
+  .emergencia { break-inside: avoid; }
+}

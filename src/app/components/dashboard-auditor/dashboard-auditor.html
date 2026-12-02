@@ -13,15 +13,8 @@
       </p>
     </div>
 
-    @if (authService.usuario(); as usr) {
-      <div class="session-box">
-        <div class="session-info">
-          <strong>{{ usr.nombre }} {{ usr.apellido }}</strong>
-          <span>{{ usr.username }} · {{ usr.rol }}</span>
-        </div>
-        <button type="button" class="btn-outline" (click)="cerrarSesion()">Cerrar sesión</button>
-      </div>
-    }
+    
+
   </header>
 
   <!-- Gate de autenticación para rol AUDITOR -->
@@ -79,7 +72,7 @@
     <section class="filter-bar">
       <div class="filter-inputs">
         <div class="filter-field">
-          <label for="filtro-desde">Desde</label>
+          <label for="filtro-desde">Desde fecha de registro de Emergencia</label>
           <input
             id="filtro-desde"
             type="date"
@@ -157,43 +150,44 @@
           }
         </span>
         <span><strong>Generado:</strong> {{ data.generadoEn | date: 'dd/MM/yyyy HH:mm:ss' }}</span>
-        <span><strong>Bloques Bonita activos:</strong> {{ bonitasDisponibles() }} / 6</span>
+        <span><strong>Bloques Bonita activos:</strong> {{ bonitasDisponibles() }} / 2</span>
       </div>
 
       <!-- Barra de exportación de datos estructurados -->
       <section class="export-bar" aria-label="Opciones de exportación de datos estructurados">
-        <div class="export-group">
-          <span class="export-title">Exportar datos estructurados:</span>
-          <button type="button" class="btn-export" (click)="exportarJson()" title="Descargar snapshot completo en JSON">
-            JSON completo
-          </button>
-          <button type="button" class="btn-export" (click)="exportarCsvCompleto()" title="Descargar todas las métricas en CSV para Excel/BI">
-            CSV completo
-          </button>
-          <button type="button" class="btn-export" (click)="exportarXml()" title="Descargar snapshot completo en XML">
-            XML
-          </button>
-          <button type="button" class="btn-outline" (click)="imprimirReporte()" title="Imprimir o guardar como PDF">
-            Imprimir / PDF
-          </button>
-        </div>
-
         <div class="export-table-group">
-          <label for="tabla-csv-select" class="sr-only">Tabla específica a exportar en CSV</label>
+          <label for="indicador-exportacion">Datos a exportar</label>
           <select
-            id="tabla-csv-select"
+            id="indicador-exportacion"
             class="export-select"
-            [ngModel]="tablaCsvSeleccionada()"
-            (ngModelChange)="tablaCsvSeleccionada.set($event)"
+            [ngModel]="seleccionExportacionValida()"
+            (ngModelChange)="seleccionarExportacion($event)"
+            [disabled]="!exportacionHabilitada()"
           >
-            @for (op of opcionesTablasCsv; track op.id) {
+            <option value="vista">Todos los indicadores de la vista</option>
+            @for (op of opcionesExportacion(); track op.id) {
               <option [value]="op.id">{{ op.etiqueta }}</option>
             }
           </select>
-          <button type="button" class="btn-export-secondary" (click)="exportarCsvTablaSeleccionada()">
-            Descargar CSV tabla
+        </div>
+
+        <div class="export-group">
+          <span class="export-title">Exportar datos estructurados:</span>
+          <button type="button" class="btn-export" (click)="exportarJson()" [disabled]="!exportacionHabilitada()" title="Exportar la selección de la vista y el período aplicados en JSON">
+            JSON
+          </button>
+          <button type="button" class="btn-export" (click)="exportarCsv()" [disabled]="!exportacionHabilitada()" title="Exportar la selección de la vista y el período aplicados en CSV">
+            CSV
+          </button>
+          <button type="button" class="btn-export" (click)="exportarXml()" [disabled]="!exportacionHabilitada()" title="Exportar la selección de la vista y el período aplicados en XML">
+            XML
+          </button>
+          <button type="button" class="btn-outline" (click)="imprimirReporte()" [disabled]="!exportacionHabilitada() || preparandoPdf()" title="Imprimir los datos seleccionados con diseño de reporte o guardarlos como PDF">
+            {{ preparandoPdf() ? 'Preparando reporte...' : 'Imprimir reporte / PDF' }}
           </button>
         </div>
+
+        <span class="export-title">{{ nombreVista() }} · Período aplicado a la fecha de registro de la emergencia</span>
 
         @if (mensajeExportacion(); as aviso) {
           <span class="export-feedback" role="status">{{ aviso }}</span>
@@ -244,148 +238,89 @@
             </div>
           </div>
 
-          <!-- 2. Estado de Proyectos + 3. Ofertas Conjuntas -->
-          <div class="grid-2">
-            <article class="dash-card">
-              <div class="card-header">
-                <div>
-                  <h3>Estado de Proyectos</h3>
-                  <p class="card-subtitle">Avance, finalización y duración promedio de proyectos terminados</p>
+          <!-- 2. Estado de Proyectos -->
+          <article class="dash-card">
+            <div class="card-header">
+              <div>
+                <h3>Estado de Proyectos</h3>
+                <p class="card-subtitle">Avance, finalización y duración promedio de proyectos terminados</p>
+              </div>
+              <span class="source-badge" [ngClass]="claseFuente(data.proyectos.fuente)">
+                {{ data.proyectos.fuente }}
+              </span>
+            </div>
+
+            <div class="project-body">
+              <div class="ring-box">
+                <svg viewBox="0 0 96 96" class="donut-svg" aria-label="Porcentaje de proyectos finalizados">
+                  <circle class="donut-track" cx="48" cy="48" r="38"></circle>
+                  <circle
+                    class="donut-value donut-green"
+                    cx="48"
+                    cy="48"
+                    r="38"
+                    [attr.stroke-dasharray]="ringCircumference"
+                    [attr.stroke-dashoffset]="ringOffset(data.proyectos.porcentajeFinalizados)"
+                  ></circle>
+                </svg>
+                <div class="ring-center">
+                  <span class="ring-pct">{{ data.proyectos.porcentajeFinalizados | number: '1.0-1' }}%</span>
+                  <span class="ring-lbl">Finalizados</span>
                 </div>
-                <span class="source-badge" [ngClass]="claseFuente(data.proyectos.fuente)">
-                  {{ data.proyectos.fuente }}
-                </span>
               </div>
 
-              <div class="project-body">
-                <div class="ring-box">
-                  <svg viewBox="0 0 96 96" class="donut-svg" aria-label="Porcentaje de proyectos finalizados">
-                    <circle class="donut-track" cx="48" cy="48" r="38"></circle>
-                    <circle
-                      class="donut-value donut-green"
-                      cx="48"
-                      cy="48"
-                      r="38"
-                      [attr.stroke-dasharray]="ringCircumference"
-                      [attr.stroke-dashoffset]="ringOffset(data.proyectos.porcentajeFinalizados)"
-                    ></circle>
-                  </svg>
-                  <div class="ring-center">
-                    <span class="ring-pct">{{ data.proyectos.porcentajeFinalizados | number: '1.0-1' }}%</span>
-                    <span class="ring-lbl">Finalizados</span>
-                  </div>
+              <div class="project-metrics">
+                <div class="metric-line">
+                  <span>En curso</span>
+                  <strong class="text-blue">{{ data.proyectos.enCurso }}</strong>
                 </div>
-
-                <div class="project-metrics">
-                  <div class="metric-line">
-                    <span>En curso</span>
-                    <strong class="text-blue">{{ data.proyectos.enCurso }}</strong>
-                  </div>
-                  <div class="metric-line">
-                    <span>Finalizados</span>
-                    <strong class="text-green">{{ data.proyectos.finalizados }}</strong>
-                  </div>
-                  <div class="metric-line">
-                    <span>Sin proyecto asignado</span>
-                    <strong class="muted">{{ data.proyectos.sinProyecto }}</strong>
-                  </div>
-                  <div class="metric-line metric-highlight">
-                    <span>Duración promedio finalizados</span>
-                    <strong>{{ formatearHoras(data.proyectos.duracionPromedioFinalizadosHoras) }}</strong>
-                  </div>
+                <div class="metric-line">
+                  <span>Finalizados</span>
+                  <strong class="text-green">{{ data.proyectos.finalizados }}</strong>
+                </div>
+                <div class="metric-line">
+                  <span>Sin proyecto asignado</span>
+                  <strong class="muted">{{ data.proyectos.sinProyecto }}</strong>
+                </div>
+                <div class="metric-line metric-highlight">
+                  <span>Duración promedio finalizados</span>
+                  <strong>{{ formatearHoras(data.proyectos.duracionPromedioFinalizadosHoras) }}</strong>
                 </div>
               </div>
-            </article>
-
-            <article class="dash-card">
-              <div class="card-header">
-                <div>
-                  <h3>Ofertas Conjuntas (Consorcios)</h3>
-                  <p class="card-subtitle">Peso de los consorcios sobre lo adjudicado y emergencias cubiertas</p>
-                </div>
-                <span class="source-badge" [ngClass]="claseFuente(data.ofertasConjuntas.fuente)">
-                  {{ data.ofertasConjuntas.fuente }}
-                </span>
-              </div>
-
-              <div class="bar-list">
-                <div class="bar-item">
-                  <div class="bar-item-head">
-                    <span class="fw-600">Ofertas adjudicadas en consorcio</span>
-                    <span class="bar-meta">
-                      {{ data.ofertasConjuntas.adjudicadasEnConjunta }} / {{ data.ofertasConjuntas.ofertasAdjudicadas }}
-                      <strong>({{ data.ofertasConjuntas.porcentajeOfertas | number: '1.0-1' }}%)</strong>
-                    </span>
-                  </div>
-                  <div class="mini-bar-track">
-                    <div class="mini-bar-fill bar-indigo" [style.width.%]="data.ofertasConjuntas.porcentajeOfertas"></div>
-                  </div>
-                </div>
-
-                <div class="bar-item">
-                  <div class="bar-item-head">
-                    <span class="fw-600">Unidades movilizadas en consorcio</span>
-                    <span class="bar-meta">
-                      {{ data.ofertasConjuntas.unidadesEnConjunta | number }} /
-                      {{ data.ofertasConjuntas.unidadesAdjudicadas | number }}
-                      <strong>({{ data.ofertasConjuntas.porcentajeUnidades | number: '1.0-1' }}%)</strong>
-                    </span>
-                  </div>
-                  <div class="mini-bar-track">
-                    <div class="mini-bar-fill bar-teal" [style.width.%]="data.ofertasConjuntas.porcentajeUnidades"></div>
-                  </div>
-                </div>
-
-                <div class="bar-item">
-                  <div class="bar-item-head">
-                    <span class="fw-600">Emergencias resueltas con consorcio</span>
-                    <span class="bar-meta">
-                      {{ data.ofertasConjuntas.emergenciasConConsorcio }} /
-                      {{ data.ofertasConjuntas.emergenciasConAdjudicacion }}
-                      <strong>({{ data.ofertasConjuntas.porcentajeEmergenciasConConsorcio | number: '1.0-1' }}%)</strong>
-                    </span>
-                  </div>
-                  <div class="mini-bar-track">
-                    <div
-                      class="mini-bar-fill bar-purple"
-                      [style.width.%]="data.ofertasConjuntas.porcentajeEmergenciasConConsorcio"
-                    ></div>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </div>
+            </div>
+          </article>
 
           <!-- 4. Distribuciones (4 cards) -->
           <div class="grid-2">
             <article class="dash-card">
               <div class="card-header">
                 <div>
-                  <h3>Suministros Movilizados por Tipo</h3>
-                  <p class="card-subtitle">Unidades adjudicadas y finalizadas por tipo de recurso</p>
+                  <h3>Emergencias por Gravedad</h3>
+                  <p class="card-subtitle">Clasificación por nivel de severidad</p>
                 </div>
-                <span class="source-badge" [ngClass]="claseFuente(fuenteSeccion('suministrosPorTipo'))">
-                  {{ fuenteSeccion('suministrosPorTipo') }}
+                <span class="source-badge" [ngClass]="claseFuente(fuenteSeccion('emergenciasPorGravedad'))">
+                  {{ fuenteSeccion('emergenciasPorGravedad') }}
                 </span>
               </div>
 
-              @if (data.suministrosPorTipo.length === 0) {
-                <p class="empty-msg">Sin suministros movilizados en el período.</p>
+              @if (data.emergenciasPorGravedad.length === 0) {
+                <p class="empty-msg">Sin datos de gravedad en el período.</p>
               } @else {
                 <div class="bar-list">
-                  @for (item of data.suministrosPorTipo; track item.etiqueta) {
+                  @for (item of data.emergenciasPorGravedad; track item.etiqueta) {
                     <div class="bar-item">
                       <div class="bar-item-head">
                         <span class="fw-600">{{ item.etiqueta }}</span>
                         <span class="bar-meta">
-                          <strong>{{ item.cantidad | number }}</strong>
-                          <small>({{ porcentajeSobreTotal(item.cantidad, totalCantidad(data.suministrosPorTipo)) }}%)</small>
+                          <strong>{{ item.cantidad }}</strong>
+                          <small>({{ porcentajeSobreTotal(item.cantidad, totalCantidad(data.emergenciasPorGravedad)) }}%)</small>
                         </span>
                       </div>
                       <div class="mini-bar-track">
                         <div
-                          class="mini-bar-fill bar-blue"
-                          [style.width.%]="porcentajeBarra(item.cantidad, maxCantidad(data.suministrosPorTipo))"
+                          class="mini-bar-fill"
+                          [ngClass]="claseGravedad(item.etiqueta)"
+                          [style.width.%]="porcentajeBarra(item.cantidad, maxCantidad(data.emergenciasPorGravedad))"
                         ></div>
                       </div>
                     </div>
@@ -433,43 +368,6 @@
             <article class="dash-card">
               <div class="card-header">
                 <div>
-                  <h3>Emergencias por Gravedad</h3>
-                  <p class="card-subtitle">Clasificación por nivel de severidad</p>
-                </div>
-                <span class="source-badge" [ngClass]="claseFuente(fuenteSeccion('emergenciasPorGravedad'))">
-                  {{ fuenteSeccion('emergenciasPorGravedad') }}
-                </span>
-              </div>
-
-              @if (data.emergenciasPorGravedad.length === 0) {
-                <p class="empty-msg">Sin datos de gravedad en el período.</p>
-              } @else {
-                <div class="bar-list">
-                  @for (item of data.emergenciasPorGravedad; track item.etiqueta) {
-                    <div class="bar-item">
-                      <div class="bar-item-head">
-                        <span class="fw-600">{{ item.etiqueta }}</span>
-                        <span class="bar-meta">
-                          <strong>{{ item.cantidad }}</strong>
-                          <small>({{ porcentajeSobreTotal(item.cantidad, totalCantidad(data.emergenciasPorGravedad)) }}%)</small>
-                        </span>
-                      </div>
-                      <div class="mini-bar-track">
-                        <div
-                          class="mini-bar-fill"
-                          [ngClass]="claseGravedad(item.etiqueta)"
-                          [style.width.%]="porcentajeBarra(item.cantidad, maxCantidad(data.emergenciasPorGravedad))"
-                        ></div>
-                      </div>
-                    </div>
-                  }
-                </div>
-              }
-            </article>
-
-            <article class="dash-card">
-              <div class="card-header">
-                <div>
                   <h3>Ofertas por Estado</h3>
                   <p class="card-subtitle">Distribución de lotes recibidos según su estado actual</p>
                 </div>
@@ -496,6 +394,42 @@
                           class="mini-bar-fill"
                           [ngClass]="claseEstadoOferta(item.etiqueta)"
                           [style.width.%]="porcentajeBarra(item.cantidad, maxCantidad(data.ofertasPorEstado))"
+                        ></div>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </article>
+
+            <article class="dash-card">
+              <div class="card-header">
+                <div>
+                  <h3>Suministros Movilizados por Tipo</h3>
+                  <p class="card-subtitle">Unidades adjudicadas y finalizadas por tipo de recurso</p>
+                </div>
+                <span class="source-badge" [ngClass]="claseFuente(fuenteSeccion('suministrosPorTipo'))">
+                  {{ fuenteSeccion('suministrosPorTipo') }}
+                </span>
+              </div>
+
+              @if (data.suministrosPorTipo.length === 0) {
+                <p class="empty-msg">Sin suministros movilizados en el período.</p>
+              } @else {
+                <div class="bar-list">
+                  @for (item of data.suministrosPorTipo; track item.etiqueta) {
+                    <div class="bar-item">
+                      <div class="bar-item-head">
+                        <span class="fw-600">{{ item.etiqueta }}</span>
+                        <span class="bar-meta">
+                          <strong>{{ item.cantidad | number }}</strong>
+                          <small>({{ porcentajeSobreTotal(item.cantidad, totalCantidad(data.suministrosPorTipo)) }}%)</small>
+                        </span>
+                      </div>
+                      <div class="mini-bar-track">
+                        <div
+                          class="mini-bar-fill bar-blue"
+                          [style.width.%]="porcentajeBarra(item.cantidad, maxCantidad(data.suministrosPorTipo))"
                         ></div>
                       </div>
                     </div>
@@ -650,12 +584,43 @@
       }
 
       @if (mostrarBonita()) {
+        <div class="section-heading">
+          <div>
+            <h2>Métricas de Proceso — Bonita BPM</h2>
+            <p>Indicadores operativos obtenidos desde la API REST de Bonita y cruzados con RescueSync</p>
+          </div>
+          <span class="source-badge source-bonita">BONITA_API</span>
+        </div>
+
+        @if (data.ofertasParcialesPorEmergencia; as parciales) {
+          <app-ofertas-conjuntas-emergencias modalidad="parciales" [datos]="parciales"></app-ofertas-conjuntas-emergencias>
+        } @else {
+          <section class="dash-card" aria-labelledby="parciales-no-disponible-titulo">
+            <h2 id="parciales-no-disponible-titulo">Ofertas parciales por emergencia y estado</h2>
+            <p role="status">No se recibieron datos de este indicador. Volvé a cargar el tablero; si el problema continúa, contactá al administrador.</p>
+            <button type="button" class="btn-outline" (click)="cargarIndicadores()" [disabled]="cargando()">Volver a cargar</button>
+          </section>
+        }
+        @if (data.ofertasConjuntasPorEmergencia; as conjuntas) {
+          <app-ofertas-conjuntas-emergencias [datos]="conjuntas"></app-ofertas-conjuntas-emergencias>
+        } @else {
+          <section class="dash-card" aria-labelledby="conjuntas-no-disponible-titulo">
+            <h2 id="conjuntas-no-disponible-titulo">Ofertas conjuntas por emergencia y estado</h2>
+            <p role="status">No se recibieron datos de este indicador. Volvé a cargar el tablero; si el problema continúa, contactá al administrador.</p>
+            <button type="button" class="btn-outline" (click)="cargarIndicadores()" [disabled]="cargando()">Volver a cargar</button>
+          </section>
+        }
+        @if (data.lineaTiempoEmergencias; as lineaTiempo) {
+          <app-linea-tiempo-emergencias [datos]="lineaTiempo"></app-linea-tiempo-emergencias>
+        } @else {
+          <section class="dash-card" aria-labelledby="linea-tiempo-no-disponible-titulo">
+            <h2 id="linea-tiempo-no-disponible-titulo">Tiempo hasta la primera oferta y la adjudicación</h2>
+            <p role="status">No se recibieron datos de este indicador. Volvé a cargar el tablero; si el problema continúa, contactá al administrador.</p>
+            <button type="button" class="btn-outline" (click)="cargarIndicadores()" [disabled]="cargando()">Volver a cargar</button>
+          </section>
+        }
         <app-bonita-metricas
           [estadosCasos]="data.estadosCasosBonita"
-          [tiemposPorEtapa]="data.tiemposPorEtapa"
-          [cuellosDeBotella]="data.cuellosDeBotellaBonita"
-          [esperaVsEjecucion]="data.tiemposEsperaVsEjecucionBonita"
-          [tiemposCruzados]="data.tiemposResolucionCruzados"
           [actividadUsuarios]="data.actividadUsuariosBonita"
         ></app-bonita-metricas>
       }
